@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
+	"github.com/kumojin/repo-backup-cli/pkg/ghgraphql"
+	"github.com/kumojin/repo-backup-cli/pkg/githubapp"
 	"github.com/kumojin/repo-backup-cli/pkg/gitmirror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -97,7 +100,27 @@ func newMirrorBackupUseCase(t *testing.T, repos []gh.Repository) (*MockListPriva
 		lister.EXPECT().Do(mock.Anything, "kumojin").Return(repos, nil)
 	}
 	mirrorer := NewMockRepositoryMirrorer(t)
-	return lister, mirrorer, NewMirrorBackupUseCase(lister, mirrorer)
+	return lister, mirrorer, NewMirrorBackupUseCase(lister, mirrorer, &fakeMetadataExporter{issues: "[]"})
+}
+
+type fakeMetadataExporter struct {
+	issues   string
+	warnings []string
+	err      error
+}
+
+func (f *fakeMetadataExporter) ExportIssues(_ context.Context, _ string, _ string, out io.Writer) ([]string, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	_, err := io.WriteString(out, f.issues)
+	return f.warnings, err
+}
+
+func newMirrorBackupUseCaseExporting(t *testing.T, repos []gh.Repository, exporter *fakeMetadataExporter) (*MockRepositoryMirrorer, MirrorBackupUseCase) {
+	t.Helper()
+	lister, mirrorer, _ := newMirrorBackupUseCase(t, repos)
+	return mirrorer, NewMirrorBackupUseCase(lister, mirrorer, exporter)
 }
 
 func TestMirrorBackupUseCase_ArchivesEveryRepositoryThenTheManifest(t *testing.T) {
@@ -111,8 +134,8 @@ func TestMirrorBackupUseCase_ArchivesEveryRepositoryThenTheManifest(t *testing.T
 	require.NoError(t, err)
 	entries := readArchive(t, archive.Bytes())
 	assert.Equal(t, []string{
-		"repos/api/git/", "repos/api/git/HEAD", "repos/api/git/refs/", "repos/api/git/refs/heads/",
-		"repos/web/git/", "repos/web/git/HEAD", "repos/web/git/refs/", "repos/web/git/refs/heads/",
+		"repos/api/git/", "repos/api/git/HEAD", "repos/api/git/refs/", "repos/api/git/refs/heads/", "repos/api/issues.json",
+		"repos/web/git/", "repos/web/git/HEAD", "repos/web/git/refs/", "repos/web/git/refs/heads/", "repos/web/issues.json",
 		"manifest.json",
 	}, entryNames(entries))
 	assert.Equal(t, "ref: refs/heads/main\n", entries[1].content)
@@ -327,4 +350,82 @@ func TestMirrorBackupUseCase_LeavesTheRepositoryOutWhenItsWikiCannotBeMirrored(t
 	manifest := readManifest(t, readArchive(t, archive.Bytes()))
 	assert.Empty(t, manifest.Repositories)
 	assert.Equal(t, "api", manifest.Failures[0].Name)
+}
+
+func TestMirrorBackupUseCase_ArchivesTheIssuesNextToTheRepository(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{issues: `[{"number":1}]`})
+	mirrorSucceeds(mirrorer, "api")
+	var archive bytes.Buffer
+
+	require.NoError(t, useCase.Do(context.Background(), "kumojin", &archive))
+
+	entries := readArchive(t, archive.Bytes())
+	for _, entry := range entries {
+		if entry.name == "repos/api/issues.json" {
+			assert.JSONEq(t, `[{"number":1}]`, entry.content)
+			return
+		}
+	}
+	t.Fatalf("repos/api/issues.json missing from %v", entryNames(entries))
+}
+
+func TestMirrorBackupUseCase_RecordsTheExportWarningsInTheManifest(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{
+		issues:   "[]",
+		warnings: []string{"GraphQL query partially failed: repository.issues.nodes.0.author: Could not resolve to a User"},
+	})
+	mirrorSucceeds(mirrorer, "api")
+	var archive bytes.Buffer
+
+	require.NoError(t, useCase.Do(context.Background(), "kumojin", &archive))
+
+	manifest := readManifest(t, readArchive(t, archive.Bytes()))
+	assert.Equal(t, []string{"GraphQL query partially failed: repository.issues.nodes.0.author: Could not resolve to a User"}, manifest.Repositories[0].Warnings)
+}
+
+func TestMirrorBackupUseCase_LeavesTheRepositoryOutWhenItsIssuesCannotBeExported(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{err: errors.New("GraphQL request failed with HTTP 502")})
+	mirrorSucceeds(mirrorer, "api")
+	var archive bytes.Buffer
+
+	err := useCase.Do(context.Background(), "kumojin", &archive)
+
+	assert.ErrorIs(t, err, ErrPartialBackup)
+	assert.Equal(t, "api", readManifest(t, readArchive(t, archive.Bytes())).Failures[0].Name)
+}
+
+func TestMirrorBackupUseCase_AbortsWhenTheTokenIsUnavailableDuringTheExport(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api"), privateRepo("web")}, &fakeMetadataExporter{
+		err: fmt.Errorf("GraphQL request failed: %w", githubapp.ErrTokenUnavailable),
+	})
+	mirrorSucceeds(mirrorer, "api")
+
+	err := useCase.Do(context.Background(), "kumojin", io.Discard)
+
+	assert.ErrorIs(t, err, githubapp.ErrTokenUnavailable)
+	assert.NotErrorIs(t, err, ErrPartialBackup)
+}
+
+func TestMirrorBackupUseCase_AbortsWhenTheRateLimitResetsTooLateDuringTheExport(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api"), privateRepo("web")}, &fakeMetadataExporter{
+		err: fmt.Errorf("failed to export the issues: %w", ghgraphql.ErrRateLimitTooLong),
+	})
+	mirrorSucceeds(mirrorer, "api")
+
+	err := useCase.Do(context.Background(), "kumojin", io.Discard)
+
+	assert.ErrorIs(t, err, ghgraphql.ErrRateLimitTooLong)
+	assert.NotErrorIs(t, err, ErrPartialBackup)
+}
+
+func TestMirrorBackupUseCase_AbortsWhenGitHubRedirectsTheExportToAnotherHost(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api"), privateRepo("web")}, &fakeMetadataExporter{
+		err: fmt.Errorf("failed to export the issues: %w", githubapp.ErrRedirectToAnotherHost),
+	})
+	mirrorSucceeds(mirrorer, "api")
+
+	err := useCase.Do(context.Background(), "kumojin", io.Discard)
+
+	assert.ErrorIs(t, err, githubapp.ErrRedirectToAnotherHost)
+	assert.NotErrorIs(t, err, ErrPartialBackup)
 }

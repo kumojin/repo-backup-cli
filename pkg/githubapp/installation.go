@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/bradleyfalzon/ghinstallation/v2"
 	gh "github.com/google/go-github/v93/github"
@@ -13,10 +14,15 @@ import (
 
 const (
 	DefaultAPIBaseURL = "https://api.github.com"
-	maxRedirects      = 10
+	apiRequestTimeout = time.Minute
 )
 
-var ErrRedirectToAnotherHost = errors.New("GitHub redirected to another host, which would receive the installation token")
+const maxRedirects = 10
+
+var (
+	ErrTokenUnavailable      = errors.New("GitHub App installation token unavailable")
+	ErrRedirectToAnotherHost = errors.New("GitHub redirected to another host, which would receive the installation token")
+)
 
 type InstallationConfig struct {
 	AppID        int64
@@ -63,7 +69,29 @@ func NewInstallation(ctx context.Context, cfg InstallationConfig, signer ghinsta
 }
 
 func (i *Installation) Token(ctx context.Context) (string, error) {
-	return i.transport.Token(ctx)
+	token, err := i.transport.Token(ctx)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrTokenUnavailable, err)
+	}
+	return token, nil
+}
+
+func (i *Installation) HTTPClient() *http.Client {
+	return &http.Client{Transport: tokenCheckingTransport{installation: i}, Timeout: apiRequestTimeout, CheckRedirect: refuseRedirectsToAnotherHost}
+}
+
+type tokenCheckingTransport struct {
+	installation *Installation
+}
+
+func (t tokenCheckingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if _, err := t.installation.Token(request.Context()); err != nil {
+		if request.Body != nil {
+			_ = request.Body.Close()
+		}
+		return nil, err
+	}
+	return t.installation.transport.RoundTrip(request)
 }
 
 func newGitHubClient(transport http.RoundTripper, apiBaseURL string) (*gh.Client, error) {

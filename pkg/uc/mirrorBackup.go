@@ -14,6 +14,8 @@ import (
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
+	"github.com/kumojin/repo-backup-cli/pkg/ghgraphql"
+	"github.com/kumojin/repo-backup-cli/pkg/githubapp"
 	"github.com/kumojin/repo-backup-cli/pkg/gitmirror"
 	"github.com/kumojin/repo-backup-cli/pkg/logging"
 )
@@ -28,6 +30,10 @@ type RepositoryMirrorer interface {
 	Mirror(ctx context.Context, remoteURL string, dest string) error
 	MirrorIfExists(ctx context.Context, remoteURL string, dest string) (bool, error)
 	Refs(ctx context.Context, gitDir string) (map[string]string, error)
+}
+
+type RepositoryMetadataExporter interface {
+	ExportIssues(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
 }
 
 type Manifest struct {
@@ -46,6 +52,7 @@ type ManifestRepository struct {
 	Topics        []string          `json:"topics"`
 	Refs          map[string]string `json:"refs"`
 	Wiki          bool              `json:"wiki"`
+	Warnings      []string          `json:"warnings,omitempty"`
 }
 
 type ManifestFailure struct {
@@ -60,10 +67,19 @@ type MirrorBackupUseCase interface {
 type mirrorBackupUseCase struct {
 	listPrivateReposUseCase ListPrivateReposUseCase
 	mirrorer                RepositoryMirrorer
+	metadataExporter        RepositoryMetadataExporter
 }
 
-func NewMirrorBackupUseCase(listPrivateReposUseCase ListPrivateReposUseCase, mirrorer RepositoryMirrorer) MirrorBackupUseCase {
-	return &mirrorBackupUseCase{listPrivateReposUseCase: listPrivateReposUseCase, mirrorer: mirrorer}
+func NewMirrorBackupUseCase(
+	listPrivateReposUseCase ListPrivateReposUseCase,
+	mirrorer RepositoryMirrorer,
+	metadataExporter RepositoryMetadataExporter,
+) MirrorBackupUseCase {
+	return &mirrorBackupUseCase{
+		listPrivateReposUseCase: listPrivateReposUseCase,
+		mirrorer:                mirrorer,
+		metadataExporter:        metadataExporter,
+	}
 }
 
 func (uc *mirrorBackupUseCase) Do(ctx context.Context, organization string, archive io.Writer) error {
@@ -96,7 +112,7 @@ func (uc *mirrorBackupUseCase) Do(ctx context.Context, organization string, arch
 			return err
 		}
 
-		backedUp, err := uc.backUpRepository(ctx, workDir, repo, writer)
+		backedUp, err := uc.backUpRepository(ctx, workDir, organization, repo, writer)
 		if err != nil {
 			var repoErr *repositoryError
 			if !errors.As(err, &repoErr) {
@@ -132,13 +148,13 @@ func (e *repositoryError) Error() string { return e.cause.Error() }
 func (e *repositoryError) Unwrap() error { return e.cause }
 
 func classifyRepositoryError(ctx context.Context, err error) error {
-	if ctx.Err() != nil || errors.Is(err, gitmirror.ErrTokenUnavailable) {
+	if ctx.Err() != nil || errors.Is(err, gitmirror.ErrTokenUnavailable) || errors.Is(err, githubapp.ErrTokenUnavailable) || errors.Is(err, githubapp.ErrRedirectToAnotherHost) || errors.Is(err, ghgraphql.ErrRateLimitTooLong) {
 		return err
 	}
 	return &repositoryError{cause: err}
 }
 
-func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir string, repo gh.Repository, writer *archiveWriter) (ManifestRepository, error) {
+func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir string, organization string, repo gh.Repository, writer *archiveWriter) (ManifestRepository, error) {
 	if !gitHubRepositoryName.MatchString(repo.GetName()) || repo.GetName() == "." || repo.GetName() == ".." {
 		return ManifestRepository{}, &repositoryError{cause: fmt.Errorf("repository name %q is not a valid path segment", repo.GetName())}
 	}
@@ -169,6 +185,14 @@ func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir str
 		}
 	}
 
+	issuesFile := filepath.Join(repoDir, "issues.json")
+	warnings, err := exportToFile(issuesFile, func(out io.Writer) ([]string, error) {
+		return uc.metadataExporter.ExportIssues(ctx, organization, repo.GetName(), out)
+	})
+	if err != nil {
+		return ManifestRepository{}, classifyRepositoryError(ctx, err)
+	}
+
 	if err := writer.addDirectory(ctx, path.Join("repos", repo.GetName(), "git"), gitDir); err != nil {
 		return ManifestRepository{}, err
 	}
@@ -176,6 +200,9 @@ func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir str
 		if err := writer.addDirectory(ctx, path.Join("repos", repo.GetName(), "wiki"), wikiDir); err != nil {
 			return ManifestRepository{}, err
 		}
+	}
+	if err := writer.addFile(ctx, path.Join("repos", repo.GetName(), "issues.json"), issuesFile); err != nil {
+		return ManifestRepository{}, err
 	}
 
 	return ManifestRepository{
@@ -187,7 +214,26 @@ func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir str
 		Topics:        append([]string{}, repo.Topics...),
 		Refs:          refs,
 		Wiki:          hasWiki,
+		Warnings:      warnings,
 	}, nil
+}
+
+func exportToFile(filePath string, export func(out io.Writer) ([]string, error)) ([]string, error) {
+	file, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create %s: %w", filepath.Base(filePath), err)
+	}
+
+	warnings, exportErr := export(file)
+	closeErr := file.Close()
+	if exportErr != nil {
+		return nil, exportErr
+	}
+	if closeErr != nil {
+		return nil, fmt.Errorf("failed to write %s: %w", filepath.Base(filePath), closeErr)
+	}
+
+	return warnings, nil
 }
 
 func wikiCloneURL(cloneURL string) string {

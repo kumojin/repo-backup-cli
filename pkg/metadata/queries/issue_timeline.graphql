@@ -1,0 +1,67 @@
+query($id: ID!, $after: String, $pageSize: Int!) {
+  node(id: $id) {
+    ... on Issue {
+      timelineItems(first: $pageSize, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ...IssueTimelineItem }
+      }
+    }
+  }
+}
+
+fragment Actor on Actor { login }
+
+fragment IssueTimelineItem on IssueTimelineItems {
+  __typename
+  ... on Node { id }
+  ... on AddedToProjectEvent { actor { ...Actor } createdAt }
+  ... on AssignedEvent { actor { ...Actor } createdAt assignee { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Organization { login } } }
+  ... on ClosedEvent { actor { ...Actor } createdAt stateReason closer { __typename ... on Commit { oid } ... on PullRequest { number } } }
+  ... on CommentDeletedEvent { actor { ...Actor } createdAt }
+  ... on ConnectedEvent { actor { ...Actor } createdAt isCrossRepository source { __typename ... on Issue { number repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } } subject { __typename ... on Issue { number } ... on PullRequest { number } } }
+  ... on ConvertedNoteToIssueEvent { actor { ...Actor } createdAt }
+  ... on ConvertedToDiscussionEvent { actor { ...Actor } createdAt }
+  ... on CrossReferencedEvent { actor { ...Actor } createdAt referencedAt isCrossRepository willCloseTarget source { __typename ... on Issue { number repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } } }
+  ... on DemilestonedEvent { actor { ...Actor } createdAt milestoneTitle }
+  ... on DisconnectedEvent { actor { ...Actor } createdAt isCrossRepository source { __typename ... on Issue { number repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } } }
+  ... on LabeledEvent { actor { ...Actor } createdAt label { name } }
+  ... on LockedEvent { actor { ...Actor } createdAt lockReason }
+  ... on MarkedAsDuplicateEvent { actor { ...Actor } createdAt isCrossRepository canonical { __typename ... on Issue { number repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } } }
+  ... on MentionedEvent { actor { ...Actor } createdAt }
+  ... on MilestonedEvent { actor { ...Actor } createdAt milestoneTitle }
+  ... on MovedColumnsInProjectEvent { actor { ...Actor } createdAt }
+  ... on PinnedEvent { actor { ...Actor } createdAt }
+  ... on ReferencedEvent { actor { ...Actor } createdAt isCrossRepository commit { oid } commitRepository { nameWithOwner } }
+  ... on RemovedFromProjectEvent { actor { ...Actor } createdAt }
+  ... on RenamedTitleEvent { actor { ...Actor } createdAt previousTitle currentTitle }
+  ... on ReopenedEvent { actor { ...Actor } createdAt stateReason }
+  ... on SubscribedEvent { actor { ...Actor } createdAt }
+  ... on TransferredEvent { actor { ...Actor } createdAt fromRepository { nameWithOwner } }
+  ... on UnassignedEvent { actor { ...Actor } createdAt assignee { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Organization { login } } }
+  ... on UnlabeledEvent { actor { ...Actor } createdAt label { name } }
+  ... on UnlockedEvent { actor { ...Actor } createdAt }
+  ... on UnmarkedAsDuplicateEvent { actor { ...Actor } createdAt isCrossRepository }
+  ... on UnpinnedEvent { actor { ...Actor } createdAt }
+  ... on UnsubscribedEvent { actor { ...Actor } createdAt }
+  ... on AddedToProjectV2Event { actor { ...Actor } }
+  ... on BlockedByAddedEvent { actor { ...Actor } createdAt }
+  ... on BlockedByRemovedEvent { actor { ...Actor } createdAt }
+  ... on BlockingAddedEvent { actor { ...Actor } createdAt }
+  ... on BlockingRemovedEvent { actor { ...Actor } createdAt }
+  ... on ConvertedFromDraftEvent { actor { ...Actor } }
+  ... on IssueCommentPinnedEvent { actor { ...Actor } createdAt }
+  ... on IssueCommentUnpinnedEvent { actor { ...Actor } createdAt }
+  ... on IssueFieldAddedEvent { actor { ...Actor } createdAt }
+  ... on IssueFieldChangedEvent { actor { ...Actor } createdAt }
+  ... on IssueFieldRemovedEvent { actor { ...Actor } createdAt }
+  ... on IssueTypeAddedEvent { actor { ...Actor } createdAt }
+  ... on IssueTypeChangedEvent { actor { ...Actor } createdAt }
+  ... on IssueTypeRemovedEvent { actor { ...Actor } createdAt }
+  ... on ParentIssueAddedEvent { actor { ...Actor } createdAt }
+  ... on ParentIssueRemovedEvent { actor { ...Actor } createdAt }
+  ... on ProjectV2ItemStatusChangedEvent { actor { ...Actor } }
+  ... on RemovedFromProjectV2Event { actor { ...Actor } }
+  ... on SubIssueAddedEvent { actor { ...Actor } createdAt }
+  ... on SubIssueRemovedEvent { actor { ...Actor } createdAt }
+  ... on UserBlockedEvent { actor { ...Actor } createdAt blockDuration subject { login } }
+}
