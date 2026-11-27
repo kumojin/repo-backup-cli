@@ -11,54 +11,26 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-func TestListPrivateReposUseCase_SuccessfullyListNonArchivedRepos(t *testing.T) {
-	// Given
+func TestListPrivateReposUseCase_ListsArchivedReposToo(t *testing.T) {
 	mockClient := github.NewMockClient(t)
 
 	mockClient.EXPECT().
-		ListOrgRepos(mock.Anything, "kumojin", "private").
+		ListPrivateRepos(mock.Anything).
 		Return(
 			[]*gh.Repository{
-				{
-					Name:     new("repo1"),
-					Archived: new(false),
-					Private:  new(true),
-				},
-				{
-					Name:     new("repo2"),
-					Archived: new(true), // Archived repo, should be filtered out
-					Private:  new(true),
-				},
-				{
-					Name:     new("repo3"),
-					Archived: new(false),
-					Private:  new(true),
-				},
+				{Name: new("repo1"), Archived: new(false), Private: new(true)},
+				{Name: new("repo2"), Archived: new(true), Private: new(true)},
 			},
 			nil,
 		)
 
-	useCase := NewListPrivateReposUseCase(mockClient)
+	repos, err := NewListPrivateReposUseCase(mockClient).Do(context.Background(), "kumojin")
 
-	// When
-	repos, err := useCase.Do(context.Background(), "kumojin")
-
-	// Then
 	assert.NoError(t, err)
-
-	expectedRepos := []gh.Repository{
-		{
-			Name:     new("repo1"),
-			Archived: new(false),
-			Private:  new(true),
-		},
-		{
-			Name:     new("repo3"),
-			Archived: new(false),
-			Private:  new(true),
-		},
-	}
-	assert.Equal(t, expectedRepos, repos)
+	assert.Equal(t, []gh.Repository{
+		{Name: new("repo1"), Archived: new(false), Private: new(true)},
+		{Name: new("repo2"), Archived: new(true), Private: new(true)},
+	}, repos)
 }
 
 func TestListPrivateReposUseCase_ErrorFromGitHubClient(t *testing.T) {
@@ -67,7 +39,7 @@ func TestListPrivateReposUseCase_ErrorFromGitHubClient(t *testing.T) {
 
 	githubApiError := errors.New("github API error")
 	mockClient.EXPECT().
-		ListOrgRepos(mock.Anything, "kumojin", "private").
+		ListPrivateRepos(mock.Anything).
 		Return(nil, githubApiError)
 
 	useCase := NewListPrivateReposUseCase(mockClient)
@@ -80,20 +52,15 @@ func TestListPrivateReposUseCase_ErrorFromGitHubClient(t *testing.T) {
 	assert.Nil(t, repos)
 }
 
-func TestListPrivateReposUseCase_NoRepositoriesFound(t *testing.T) {
-	// Given
+func TestListPrivateReposUseCase_NoRepositoriesFoundIsAnError(t *testing.T) {
 	mockClient := github.NewMockClient(t)
 
 	mockClient.EXPECT().
-		ListOrgRepos(mock.Anything, "kumojin", "private").
+		ListPrivateRepos(mock.Anything).
 		Return([]*gh.Repository{}, nil)
 
-	useCase := NewListPrivateReposUseCase(mockClient)
+	repos, err := NewListPrivateReposUseCase(mockClient).Do(context.Background(), "kumojin")
 
-	// When
-	repos, err := useCase.Do(context.Background(), "kumojin")
-
-	// Then
-	assert.NoError(t, err)
-	assert.Empty(t, repos)
+	assert.ErrorIs(t, err, ErrNoPrivateRepository)
+	assert.Nil(t, repos)
 }
