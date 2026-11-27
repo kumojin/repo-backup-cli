@@ -2,10 +2,16 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
 
 	appContext "github.com/kumojin/repo-backup-cli/context"
 	"github.com/kumojin/repo-backup-cli/pkg/config"
+	"github.com/kumojin/repo-backup-cli/pkg/github"
+	"github.com/kumojin/repo-backup-cli/pkg/gitmirror"
 	"github.com/kumojin/repo-backup-cli/pkg/logging"
 	"github.com/kumojin/repo-backup-cli/pkg/uc"
 
@@ -45,7 +51,8 @@ func RemoteBackupCommand() *cobra.Command {
 }
 
 func runLocalBackupCommand(_ *cobra.Command, _ []string) error {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
 	logger := logging.NewLogger(ctx).With(
 		slog.String("backupType", "local"),
 	)
@@ -58,15 +65,19 @@ func runLocalBackupCommand(_ *cobra.Command, _ []string) error {
 
 	logger = logger.With(slog.String("organization", cfg.Organization))
 
-	createBackupUseCase, err := getCreateBackupUseCase(ctx, cfg)
+	mirrorBackupUseCase, err := getMirrorBackupUseCase(ctx, cfg)
 	if err != nil {
 		logger.Error("could not create backup use case", slog.Any("error", err))
 		return err
 	}
 
-	usecase := uc.NewCreateLocalBackupUseCase(createBackupUseCase)
+	usecase := uc.NewCreateLocalBackupUseCase(mirrorBackupUseCase)
 
 	archivePath, err := usecase.Do(ctx, cfg.Organization, "archive.tar.gz")
+	if errors.Is(err, uc.ErrPartialBackup) {
+		logger.Error("backup completed without some repositories", slog.String("backupURL", archivePath), slog.Any("error", err))
+		return err
+	}
 	if err != nil {
 		logger.Error("could not create local backup", slog.Any("error", err))
 		return err
@@ -78,7 +89,8 @@ func runLocalBackupCommand(_ *cobra.Command, _ []string) error {
 }
 
 func runRemoteBackupCommand(_ *cobra.Command, _ []string) error {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
 	logger := logging.NewLogger(ctx).With(
 		slog.String("backupType", "remote"),
 	)
@@ -97,15 +109,19 @@ func runRemoteBackupCommand(_ *cobra.Command, _ []string) error {
 		return err
 	}
 
-	createBackupUseCase, err := getCreateBackupUseCase(ctx, cfg)
+	mirrorBackupUseCase, err := getMirrorBackupUseCase(ctx, cfg)
 	if err != nil {
 		logger.Error("could not create backup use case", slog.Any("error", err))
 		return err
 	}
 
-	usecase := uc.NewCreateRemoteBackupUseCase(blobRepository, createBackupUseCase)
+	usecase := uc.NewCreateRemoteBackupUseCase(blobRepository, mirrorBackupUseCase)
 
 	remoteUrl, err := usecase.Do(ctx, cfg.Organization)
+	if errors.Is(err, uc.ErrPartialBackup) {
+		logger.Error("backup completed without some repositories", slog.String("backupURL", remoteUrl), slog.Any("error", err))
+		return err
+	}
 	if err != nil {
 		logger.Error("could not create remote backup", slog.Any("error", err))
 		return err
@@ -118,15 +134,14 @@ func runRemoteBackupCommand(_ *cobra.Command, _ []string) error {
 	return nil
 }
 
-func getCreateBackupUseCase(ctx context.Context, cfg *config.Config) (uc.CreateBackupUseCase, error) {
-	githubClient, err := appContext.GetGitHubClient(ctx, cfg)
+func getMirrorBackupUseCase(ctx context.Context, cfg *config.Config) (uc.MirrorBackupUseCase, error) {
+	installation, err := appContext.GetGitHubInstallation(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	return uc.NewCreateBackupUseCase(
-		githubClient,
-		uc.NewListPrivateReposUseCase(githubClient),
-		uc.NewGetOrganizationArchiveUrlUseCase(githubClient),
+	return uc.NewMirrorBackupUseCase(
+		uc.NewListPrivateReposUseCase(github.NewClient(installation.Client)),
+		gitmirror.New(installation),
 	), nil
 }

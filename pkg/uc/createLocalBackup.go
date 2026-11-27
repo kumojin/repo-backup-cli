@@ -2,8 +2,8 @@ package uc
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 )
@@ -13,35 +13,39 @@ type CreateLocalBackupUseCase interface {
 }
 
 type createLocalBackupUseCase struct {
-	createBackupUseCase CreateBackupUseCase
+	backupUseCase MirrorBackupUseCase
 }
 
-func NewCreateLocalBackupUseCase(createBackupUseCase CreateBackupUseCase) CreateLocalBackupUseCase {
-	return &createLocalBackupUseCase{
-		createBackupUseCase: createBackupUseCase,
-	}
+func NewCreateLocalBackupUseCase(backupUseCase MirrorBackupUseCase) CreateLocalBackupUseCase {
+	return &createLocalBackupUseCase{backupUseCase: backupUseCase}
 }
 
 func (uc *createLocalBackupUseCase) Do(ctx context.Context, organization string, backupPath string) (string, error) {
-	saveMigrationArchive := func(reader io.Reader) (string, error) {
-		out, err := os.Create(backupPath)
-		if err != nil {
-			return "", err
-		}
-		defer func() { _ = out.Close() }()
-
-		_, err = io.Copy(out, reader)
-		if err != nil {
-			return "", err
-		}
-
-		archivePath, err := filepath.Abs(out.Name())
-		if err != nil {
-			return "", fmt.Errorf("failed to get absolute path: %w", err)
-		}
-
-		return archivePath, nil
+	absolutePath, err := filepath.Abs(backupPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve %s: %w", backupPath, err)
 	}
 
-	return uc.createBackupUseCase.Do(ctx, organization, saveMigrationArchive)
+	inProgress, err := os.CreateTemp(filepath.Dir(absolutePath), ".rbk-archive-*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("failed to create a temporary archive next to %s: %w", absolutePath, err)
+	}
+
+	backupErr := uc.backupUseCase.Do(ctx, organization, inProgress)
+	if closeErr := inProgress.Close(); closeErr != nil {
+		_ = os.Remove(inProgress.Name())
+		return "", errors.Join(backupErr, fmt.Errorf("failed to write the archive: %w", closeErr))
+	}
+
+	if backupErr != nil && !errors.Is(backupErr, ErrPartialBackup) {
+		_ = os.Remove(inProgress.Name())
+		return "", backupErr
+	}
+
+	if err := os.Rename(inProgress.Name(), absolutePath); err != nil {
+		_ = os.Remove(inProgress.Name())
+		return "", fmt.Errorf("failed to move the archive to %s: %w", absolutePath, err)
+	}
+
+	return absolutePath, backupErr
 }

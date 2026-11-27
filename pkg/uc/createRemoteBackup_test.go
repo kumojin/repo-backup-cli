@@ -8,157 +8,117 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumojin/repo-backup-cli/pkg/storage"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
-// createRemoteBackupTestMocks contains all the mocks used in tests
-type createRemoteBackupTestMocks struct {
-	blobRepository      *storage.MockBlobRepository
-	createBackupUseCase *MockCreateBackupUseCase
+const backupBlobURL = "https://example.blob.core.windows.net/backup/2026-11-29T045959Z-example-backup.tar.gz"
+
+func freezeClockAt(t *testing.T, now time.Time) {
+	t.Helper()
+	previousClock := getCurrentTime
+	getCurrentTime = func() time.Time { return now }
+	t.Cleanup(func() { getCurrentTime = previousClock })
 }
 
-// newCreateRemoteBackupTestMocks creates and returns all the mocks needed for testing
-func newCreateRemoteBackupTestMocks(t *testing.T) *createRemoteBackupTestMocks {
-	mockBlobRepository := storage.NewMockBlobRepository(t)
-	mockCreateBackupUseCase := NewMockCreateBackupUseCase(t)
+func uploadReadingEverything(uploaded *string, readErr *error) fakeBlobRepository {
+	return fakeBlobRepository{upload: func(_ string, in io.Reader) (string, error) {
+		content, err := io.ReadAll(in)
+		*uploaded, *readErr = string(content), err
+		if err != nil {
+			return "", err
+		}
+		return backupBlobURL, nil
+	}}
+}
 
-	getCurrentTime = func() time.Time { return time.Date(2025, 7, 23, 0, 0, 0, 0, time.UTC) }
+func TestCreateRemoteBackupUseCase_UploadsTheArchiveUnderTheUTCStartTimeOfTheRun(t *testing.T) {
+	freezeClockAt(t, time.Date(2026, 11, 28, 23, 59, 59, 0, time.FixedZone("EST", -5*3600)))
+	var blobName, uploaded string
+	blobs := fakeBlobRepository{upload: func(name string, in io.Reader) (string, error) {
+		content, err := io.ReadAll(in)
+		blobName, uploaded = name, string(content)
+		return backupBlobURL, err
+	}}
 
-	return &createRemoteBackupTestMocks{
-		blobRepository:      mockBlobRepository,
-		createBackupUseCase: mockCreateBackupUseCase,
+	url, err := NewCreateRemoteBackupUseCase(blobs, &fakeMirrorBackup{content: "archive bytes"}).Do(context.Background(), "kumojin")
+
+	require.NoError(t, err)
+	assert.Equal(t, "2026-11-29T045959Z-kumojin-backup.tar.gz", blobName)
+	assert.Equal(t, "archive bytes", uploaded)
+	assert.Equal(t, backupBlobURL, url)
+}
+
+func TestCreateRemoteBackupUseCase_MakesTheUploadFailWhenTheBackupAborts(t *testing.T) {
+	backupAborted := errors.New("installation token unavailable")
+	var uploaded string
+	var uploadReadErr error
+
+	url, err := NewCreateRemoteBackupUseCase(
+		uploadReadingEverything(&uploaded, &uploadReadErr),
+		&fakeMirrorBackup{content: "truncated archive", result: backupAborted},
+	).Do(context.Background(), "kumojin")
+
+	assert.ErrorIs(t, uploadReadErr, backupAborted)
+	assert.ErrorIs(t, err, backupAborted)
+	assert.Empty(t, url)
+}
+
+func TestCreateRemoteBackupUseCase_KeepsAPartialBackupAndReportsIt(t *testing.T) {
+	var uploaded string
+	var uploadReadErr error
+
+	url, err := NewCreateRemoteBackupUseCase(
+		uploadReadingEverything(&uploaded, &uploadReadErr),
+		&fakeMirrorBackup{content: "archive without api", result: ErrPartialBackup},
+	).Do(context.Background(), "kumojin")
+
+	assert.ErrorIs(t, err, ErrPartialBackup)
+	assert.NoError(t, uploadReadErr)
+	assert.Equal(t, backupBlobURL, url)
+}
+
+func TestCreateRemoteBackupUseCase_ReportsTheUploadFailureOfAPartialBackup(t *testing.T) {
+	uploadFailed := errors.New("storage account unreachable")
+	blobs := fakeBlobRepository{upload: func(_ string, in io.Reader) (string, error) {
+		_, _ = io.ReadAll(in)
+		return "", uploadFailed
+	}}
+
+	url, err := NewCreateRemoteBackupUseCase(blobs, &fakeMirrorBackup{content: "archive", result: ErrPartialBackup}).
+		Do(context.Background(), "kumojin")
+
+	assert.ErrorIs(t, err, uploadFailed)
+	assert.Empty(t, url)
+}
+
+func TestCreateRemoteBackupUseCase_CancelsTheBackupWhenTheUploadGivesUp(t *testing.T) {
+	uploadFailed := errors.New("storage account unreachable")
+	blobs := fakeBlobRepository{upload: func(string, io.Reader) (string, error) { return "", uploadFailed }}
+	backup := &fakeMirrorBackup{content: strings.Repeat("x", 1<<20)}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := NewCreateRemoteBackupUseCase(blobs, backup).Do(context.Background(), "kumojin")
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		assert.ErrorIs(t, err, uploadFailed)
+		assert.True(t, backup.cancelledSeen)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the backup kept running after the upload gave up")
 	}
 }
 
-// createUseCase creates a CreateRemoteBackupUseCase with the mocks
-func (m *createRemoteBackupTestMocks) createUseCase() CreateRemoteBackupUseCase {
-	return NewCreateRemoteBackupUseCase(
-		m.blobRepository,
-		m.createBackupUseCase,
-	)
-}
+func TestCreateRemoteBackupUseCase_ReportsTheStorageErrorWhenTheUploadGivesUpFirst(t *testing.T) {
+	uploadFailed := errors.New("storage account unreachable")
+	blobs := fakeBlobRepository{upload: func(string, io.Reader) (string, error) { return "", uploadFailed }}
+	backup := &fakeMirrorBackup{content: strings.Repeat("x", 1<<20), returnsTheContextOnAbort: true}
 
-func TestCreateRemoteBackupUseCase_Success(t *testing.T) {
-	// Given
-	mocks := newCreateRemoteBackupTestMocks(t)
-	organization := "kumojin"
-	archiveContent := "mock archive content"
-	expectedBlobURL := "https://storage.azure.com/blob/2025-07-23-org-migration.tar.gz"
+	_, err := NewCreateRemoteBackupUseCase(blobs, backup).Do(context.Background(), "kumojin")
 
-	mocks.createBackupUseCase.EXPECT().
-		Do(mock.Anything, organization, mock.AnythingOfType("uc.SaveBackupFunc")).
-		Run(func(ctx context.Context, org string, saveFunc SaveBackupFunc) {
-			reader := strings.NewReader(archiveContent)
-			_, _ = saveFunc(reader)
-		}).
-		Return(expectedBlobURL, nil)
-
-	mocks.blobRepository.EXPECT().
-		Upload(mock.Anything, mock.MatchedBy(func(blobName string) bool {
-			return strings.Contains(blobName, "kumojin-migration.tar.gz")
-		}), mock.AnythingOfType("*strings.Reader")).
-		Run(func(ctx context.Context, blobName string, reader io.Reader) {
-			content, err := io.ReadAll(reader)
-			assert.NoError(t, err)
-			assert.Equal(t, archiveContent, string(content))
-		}).
-		Return(expectedBlobURL, nil)
-
-	useCase := mocks.createUseCase()
-
-	// When
-	result, err := useCase.Do(context.Background(), organization)
-
-	// Then
-	assert.NoError(t, err)
-	assert.Equal(t, expectedBlobURL, result)
-}
-
-func TestCreateRemoteBackupUseCase_CreateBackupError(t *testing.T) {
-	// Given
-	mocks := newCreateRemoteBackupTestMocks(t)
-	organization := "kumojin"
-	expectedError := errors.New("failed to create backup")
-
-	mocks.createBackupUseCase.EXPECT().
-		Do(mock.Anything, organization, mock.AnythingOfType("uc.SaveBackupFunc")).
-		Return("", expectedError)
-
-	useCase := mocks.createUseCase()
-
-	// When
-	result, err := useCase.Do(context.Background(), organization)
-
-	// Then
-	assert.ErrorIs(t, err, expectedError)
-	assert.Empty(t, result)
-}
-
-func TestCreateRemoteBackupUseCase_BlobUploadError(t *testing.T) {
-	// Given
-	mocks := newCreateRemoteBackupTestMocks(t)
-	organization := "kumojin"
-	archiveContent := "mock archive content"
-	uploadError := errors.New("failed to upload blob")
-
-	mocks.createBackupUseCase.EXPECT().
-		Do(mock.Anything, organization, mock.AnythingOfType("uc.SaveBackupFunc")).
-		Run(func(ctx context.Context, org string, saveFunc SaveBackupFunc) {
-			reader := strings.NewReader(archiveContent)
-			_, err := saveFunc(reader)
-			assert.ErrorIs(t, err, uploadError)
-		}).
-		Return("", uploadError)
-
-	mocks.blobRepository.EXPECT().
-		Upload(mock.Anything, mock.MatchedBy(func(blobName string) bool {
-			return strings.Contains(blobName, "kumojin-migration.tar.gz")
-		}), mock.AnythingOfType("*strings.Reader")).
-		Return("", uploadError)
-
-	useCase := mocks.createUseCase()
-
-	// When
-	result, err := useCase.Do(context.Background(), organization)
-
-	// Then
-	assert.ErrorIs(t, err, uploadError)
-	assert.Empty(t, result)
-}
-
-func TestCreateRemoteBackupUseCase_BlobNameFormat(t *testing.T) {
-	// Given
-	mocks := newCreateRemoteBackupTestMocks(t)
-	organization := "kumojin"
-	archiveContent := "mock archive content"
-	expectedBlobURL := "https://storage.azure.com/blob/test-blob.tar.gz"
-
-	var capturedBlobName string
-
-	mocks.createBackupUseCase.EXPECT().
-		Do(mock.Anything, organization, mock.AnythingOfType("uc.SaveBackupFunc")).
-		Run(func(ctx context.Context, org string, saveFunc SaveBackupFunc) {
-			reader := strings.NewReader(archiveContent)
-			_, _ = saveFunc(reader)
-		}).
-		Return(expectedBlobURL, nil)
-
-	mocks.blobRepository.EXPECT().
-		Upload(mock.Anything, mock.AnythingOfType("string"), mock.AnythingOfType("*strings.Reader")).
-		Run(func(ctx context.Context, blobName string, reader io.Reader) {
-			capturedBlobName = blobName
-		}).
-		Return(expectedBlobURL, nil)
-
-	useCase := mocks.createUseCase()
-
-	// When
-	result, err := useCase.Do(context.Background(), organization)
-
-	// Then
-	assert.NoError(t, err)
-	assert.Equal(t, expectedBlobURL, result)
-	assert.Equal(t, capturedBlobName, "2025-07-23-kumojin-migration.tar.gz")
+	assert.ErrorIs(t, err, uploadFailed)
+	assert.NotErrorIs(t, err, context.Canceled)
 }
