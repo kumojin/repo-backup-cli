@@ -1,0 +1,54 @@
+query($id: ID!, $after: String, $pageSize: Int!, $reactorsPageSize: Int!, $threadCommentsPageSize: Int!) {
+  node(id: $id) {
+    ... on PullRequest {
+      reviewThreads(first: $pageSize, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ...ReviewThreadFields }
+      }
+    }
+  }
+}
+
+fragment Reactions on ReactionGroup {
+  content
+  reactors(first: $reactorsPageSize) {
+    totalCount
+    nodes { ... on User { login } ... on Bot { login } ... on Organization { login } ... on Mannequin { login } }
+  }
+}
+
+fragment ReviewCommentFields on PullRequestReviewComment {
+  id
+  author { login }
+  body
+  createdAt
+  updatedAt
+  path
+  diffHunk
+  line
+  originalLine
+  startLine
+  originalStartLine
+  commit { oid }
+  originalCommit { oid }
+  replyTo { id }
+  pullRequestReview { id }
+  reactionGroups { ...Reactions }
+}
+
+fragment ReviewThreadFields on PullRequestReviewThread {
+  id
+  path
+  line
+  originalLine
+  startLine
+  diffSide
+  isResolved
+  isOutdated
+  resolvedBy { login }
+  comments(first: $threadCommentsPageSize) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ...ReviewCommentFields }
+  }
+}

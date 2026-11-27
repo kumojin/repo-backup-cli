@@ -33,8 +33,18 @@ func NewExporter(client Querier) *Exporter {
 }
 
 type nestedConnection struct {
-	field string
-	query string
+	field     string
+	query     string
+	pageSize  int
+	variables map[string]any
+	children  []nestedConnection
+}
+
+func (c nestedConnection) followUpPageSize() int {
+	if c.pageSize > 0 {
+		return c.pageSize
+	}
+	return nestedPageSize
 }
 
 type exportRun struct {
@@ -102,20 +112,66 @@ func (r *exportRun) completeNode(ctx context.Context, raw json.RawMessage) (json
 		return nil, fmt.Errorf("failed to read a node of the export: %w", err)
 	}
 
-	var id string
-	if err := json.Unmarshal(node["id"], &id); err != nil && len(r.nested) > 0 {
-		return nil, fmt.Errorf("node has no id to fetch its nested connections: %w", err)
-	}
-
-	for _, connection := range r.nested {
-		if err := ghgraphql.CompleteConnection(ctx, node, connection.field, r.nestedPageFetcher(id, connection)); err != nil {
-			return nil, err
-		}
+	id, err := r.completeNestedConnections(ctx, node, r.nested)
+	if err != nil {
+		return nil, err
 	}
 
 	r.warnAboutCappedLists(id, node)
 
 	return json.Marshal(node)
+}
+
+func (r *exportRun) completeNestedConnections(ctx context.Context, node map[string]json.RawMessage, nested []nestedConnection) (string, error) {
+	var id string
+	if err := json.Unmarshal(node["id"], &id); err != nil && len(nested) > 0 {
+		return "", fmt.Errorf("node has no id to fetch its nested connections: %w", err)
+	}
+
+	for _, connection := range nested {
+		if err := ghgraphql.CompleteConnection(ctx, node, connection.field, r.nestedPageFetcher(id, connection)); err != nil {
+			return "", err
+		}
+		if len(connection.children) > 0 {
+			if err := r.completeChildren(ctx, node, connection); err != nil {
+				return "", err
+			}
+		}
+	}
+
+	return id, nil
+}
+
+func (r *exportRun) completeChildren(ctx context.Context, node map[string]json.RawMessage, connection nestedConnection) error {
+	if raw, present := node[connection.field]; !present || string(raw) == "null" {
+		return nil
+	}
+
+	var completed map[string]json.RawMessage
+	if err := json.Unmarshal(node[connection.field], &completed); err != nil {
+		return fmt.Errorf("failed to read the %s connection: %w", connection.field, err)
+	}
+
+	var children []map[string]json.RawMessage
+	if err := json.Unmarshal(completed[nodesField], &children); err != nil {
+		return fmt.Errorf("failed to read the %s connection: %w", connection.field, err)
+	}
+
+	for _, child := range children {
+		if child == nil {
+			continue
+		}
+		if _, err := r.completeNestedConnections(ctx, child, connection.children); err != nil {
+			return err
+		}
+	}
+
+	var err error
+	if completed[nodesField], err = json.Marshal(children); err != nil {
+		return err
+	}
+	node[connection.field], err = json.Marshal(completed)
+	return err
 }
 
 func (r *exportRun) warnAboutCappedLists(id string, node map[string]json.RawMessage) {
@@ -134,11 +190,14 @@ func (r *exportRun) warnAboutCappedLists(id string, node map[string]json.RawMess
 }
 
 func (r *exportRun) nestedPageFetcher(id string, connection nestedConnection) ghgraphql.FetchPage {
-	return ghgraphql.HalvingPageSizeOnServerSideErrors(nestedPageSize, func(ctx context.Context, after string, pageSize int) (ghgraphql.Connection, error) {
+	return ghgraphql.HalvingPageSizeOnServerSideErrors(connection.followUpPageSize(), func(ctx context.Context, after string, pageSize int) (ghgraphql.Connection, error) {
 		var data struct {
 			Node map[string]*ghgraphql.Connection `json:"node"`
 		}
 		variables := map[string]any{"id": id, "after": after, "pageSize": pageSize}
+		for name, value := range connection.variables {
+			variables[name] = value
+		}
 		if err := r.query(ctx, connection.query, variables, &data, "node", connection.field); err != nil {
 			return ghgraphql.Connection{}, fmt.Errorf("failed to fetch the %s of %s: %w", connection.field, id, err)
 		}
@@ -150,12 +209,15 @@ func (r *exportRun) nestedPageFetcher(id string, connection nestedConnection) gh
 	})
 }
 
-func (r *exportRun) repositoryPageFetcher(query string, owner string, name string, field string) ghgraphql.FetchPage {
+func (r *exportRun) repositoryPageFetcher(query string, owner string, name string, field string, extraVariables map[string]any) ghgraphql.FetchPage {
 	return ghgraphql.HalvingPageSizeOnServerSideErrors(topLevelPageSize, func(ctx context.Context, after string, pageSize int) (ghgraphql.Connection, error) {
 		var data struct {
 			Repository map[string]*ghgraphql.Connection `json:"repository"`
 		}
 		variables := map[string]any{"owner": owner, "name": name, "pageSize": pageSize}
+		for variable, value := range extraVariables {
+			variables[variable] = value
+		}
 		if after != "" {
 			variables["after"] = after
 		}

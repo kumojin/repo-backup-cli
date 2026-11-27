@@ -1,0 +1,209 @@
+query($owner: String!, $name: String!, $after: String, $pageSize: Int!, $nestedPageSize: Int!, $threadCommentsPageSize: Int!, $reactorsPageSize: Int!, $timelinePageSize: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: $pageSize, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id
+        number
+        title
+        body
+        state
+        isDraft
+        locked
+        activeLockReason
+        createdAt
+        updatedAt
+        closedAt
+        merged
+        mergedAt
+        mergedBy { login }
+        author { login }
+        baseRefName
+        baseRefOid
+        headRefName
+        headRefOid
+        headRepository { nameWithOwner }
+        mergeCommit { oid }
+        additions
+        deletions
+        changedFiles
+        labels(first: 100) { totalCount nodes { name } }
+        assignees(first: 100) { totalCount nodes { login } }
+        milestone { number title }
+        reactionGroups { ...Reactions }
+        comments(first: $nestedPageSize) {
+          totalCount
+          pageInfo { hasNextPage endCursor }
+          nodes { ...IssueCommentFields }
+        }
+        reviews(first: $nestedPageSize) {
+          totalCount
+          pageInfo { hasNextPage endCursor }
+          nodes { ...ReviewFields }
+        }
+        reviewThreads(first: $nestedPageSize) {
+          totalCount
+          pageInfo { hasNextPage endCursor }
+          nodes { ...ReviewThreadFields }
+        }
+        timelineItems(first: $timelinePageSize) {
+          totalCount
+          pageInfo { hasNextPage endCursor }
+          nodes { ...PullRequestTimelineItem }
+        }
+      }
+    }
+  }
+}
+
+fragment Actor on Actor { login }
+
+fragment Reactions on ReactionGroup {
+  content
+  reactors(first: $reactorsPageSize) {
+    totalCount
+    nodes { ... on User { login } ... on Bot { login } ... on Organization { login } ... on Mannequin { login } }
+  }
+}
+
+fragment IssueCommentFields on IssueComment {
+  id
+  author { login }
+  body
+  createdAt
+  updatedAt
+  lastEditedAt
+  isMinimized
+  minimizedReason
+  reactionGroups { ...Reactions }
+}
+
+fragment ReviewFields on PullRequestReview {
+  id
+  author { login }
+  state
+  body
+  submittedAt
+  createdAt
+  updatedAt
+  commit { oid }
+  reactionGroups { ...Reactions }
+}
+
+fragment ReviewCommentFields on PullRequestReviewComment {
+  id
+  author { login }
+  body
+  createdAt
+  updatedAt
+  path
+  diffHunk
+  line
+  originalLine
+  startLine
+  originalStartLine
+  commit { oid }
+  originalCommit { oid }
+  replyTo { id }
+  pullRequestReview { id }
+  reactionGroups { ...Reactions }
+}
+
+fragment ReviewThreadFields on PullRequestReviewThread {
+  id
+  path
+  line
+  originalLine
+  startLine
+  diffSide
+  isResolved
+  isOutdated
+  resolvedBy { login }
+  comments(first: $threadCommentsPageSize) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ...ReviewCommentFields }
+  }
+}
+
+fragment PullRequestTimelineItem on PullRequestTimelineItems {
+  __typename
+  ... on Node { id }
+  ... on AddedToMergeQueueEvent { actor { ...Actor } createdAt }
+  ... on AddedToProjectEvent { actor { ...Actor } createdAt }
+  ... on AddedToProjectV2Event { actor { ...Actor } }
+  ... on AddedToStackEvent { actor { ...Actor } createdAt }
+  ... on AssignedEvent { actor { ...Actor } createdAt assignee { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Organization { login } } }
+  ... on AutoMergeDisabledEvent { actor { ...Actor } createdAt }
+  ... on AutoMergeEnabledEvent { actor { ...Actor } createdAt }
+  ... on AutoRebaseEnabledEvent { actor { ...Actor } createdAt }
+  ... on AutoSquashEnabledEvent { actor { ...Actor } createdAt }
+  ... on AutomaticBaseChangeFailedEvent { actor { ...Actor } createdAt }
+  ... on AutomaticBaseChangeSucceededEvent { actor { ...Actor } createdAt }
+  ... on BaseRefChangedEvent { actor { ...Actor } createdAt previousRefName currentRefName }
+  ... on BaseRefDeletedEvent { actor { ...Actor } createdAt }
+  ... on BaseRefForcePushedEvent { actor { ...Actor } createdAt beforeCommit { oid } afterCommit { oid } }
+  ... on BlockedByAddedEvent { actor { ...Actor } createdAt }
+  ... on BlockedByRemovedEvent { actor { ...Actor } createdAt }
+  ... on BlockingAddedEvent { actor { ...Actor } createdAt }
+  ... on BlockingRemovedEvent { actor { ...Actor } createdAt }
+  ... on ClosedEvent { actor { ...Actor } createdAt stateReason closer { __typename ... on Commit { oid } ... on PullRequest { number } } }
+  ... on CommentDeletedEvent { actor { ...Actor } createdAt }
+  ... on ConnectedEvent { actor { ...Actor } createdAt isCrossRepository source { __typename ... on Issue { number repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } } subject { __typename ... on Issue { number } ... on PullRequest { number } } }
+  ... on ConvertToDraftEvent { actor { ...Actor } createdAt }
+  ... on ConvertedFromDraftEvent { actor { ...Actor } }
+  ... on ConvertedNoteToIssueEvent { actor { ...Actor } createdAt }
+  ... on ConvertedToDiscussionEvent { actor { ...Actor } createdAt }
+  ... on CrossReferencedEvent { actor { ...Actor } createdAt referencedAt isCrossRepository willCloseTarget source { __typename ... on Issue { number repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } } }
+  ... on DemilestonedEvent { actor { ...Actor } createdAt milestoneTitle }
+  ... on DeployedEvent { actor { ...Actor } createdAt }
+  ... on DeploymentEnvironmentChangedEvent { actor { ...Actor } createdAt }
+  ... on DisconnectedEvent { actor { ...Actor } createdAt isCrossRepository source { __typename ... on Issue { number repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } } }
+  ... on HeadRefDeletedEvent { actor { ...Actor } createdAt }
+  ... on HeadRefForcePushedEvent { actor { ...Actor } createdAt beforeCommit { oid } afterCommit { oid } }
+  ... on HeadRefRestoredEvent { actor { ...Actor } createdAt }
+  ... on IssueCommentPinnedEvent { actor { ...Actor } createdAt }
+  ... on IssueCommentUnpinnedEvent { actor { ...Actor } createdAt }
+  ... on IssueFieldAddedEvent { actor { ...Actor } createdAt }
+  ... on IssueFieldChangedEvent { actor { ...Actor } createdAt }
+  ... on IssueFieldRemovedEvent { actor { ...Actor } createdAt }
+  ... on IssueTypeAddedEvent { actor { ...Actor } createdAt }
+  ... on IssueTypeChangedEvent { actor { ...Actor } createdAt }
+  ... on IssueTypeRemovedEvent { actor { ...Actor } createdAt }
+  ... on LabeledEvent { actor { ...Actor } createdAt label { name } }
+  ... on LockedEvent { actor { ...Actor } createdAt lockReason }
+  ... on MarkedAsDuplicateEvent { actor { ...Actor } createdAt isCrossRepository canonical { __typename ... on Issue { number repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } } }
+  ... on MentionedEvent { actor { ...Actor } createdAt }
+  ... on MergedEvent { actor { ...Actor } createdAt mergeRefName commit { oid } }
+  ... on MilestonedEvent { actor { ...Actor } createdAt milestoneTitle }
+  ... on MovedColumnsInProjectEvent { actor { ...Actor } createdAt }
+  ... on ParentIssueAddedEvent { actor { ...Actor } createdAt }
+  ... on ParentIssueRemovedEvent { actor { ...Actor } createdAt }
+  ... on PinnedEvent { actor { ...Actor } createdAt }
+  ... on ProjectV2ItemStatusChangedEvent { actor { ...Actor } }
+  ... on PullRequestCommit { commit { oid messageHeadline authoredDate committedDate author { name email user { login } } } }
+  ... on PullRequestCommitCommentThread { path position commit { oid } }
+  ... on PullRequestRevisionMarker { createdAt lastSeenCommit { oid } }
+  ... on ReadyForReviewEvent { actor { ...Actor } createdAt }
+  ... on ReferencedEvent { actor { ...Actor } createdAt isCrossRepository commit { oid } commitRepository { nameWithOwner } }
+  ... on RemovedFromMergeQueueEvent { actor { ...Actor } createdAt }
+  ... on RemovedFromProjectEvent { actor { ...Actor } createdAt }
+  ... on RemovedFromProjectV2Event { actor { ...Actor } }
+  ... on RemovedFromStackEvent { actor { ...Actor } createdAt }
+  ... on RenamedTitleEvent { actor { ...Actor } createdAt previousTitle currentTitle }
+  ... on ReopenedEvent { actor { ...Actor } createdAt stateReason }
+  ... on ReviewDismissedEvent { actor { ...Actor } createdAt dismissalMessage previousReviewState review { id } }
+  ... on ReviewRequestRemovedEvent { actor { ...Actor } createdAt requestedReviewer { __typename ... on User { login } ... on Team { slug } ... on Bot { login } ... on Mannequin { login } } }
+  ... on ReviewRequestedEvent { actor { ...Actor } createdAt requestedReviewer { __typename ... on User { login } ... on Team { slug } ... on Bot { login } ... on Mannequin { login } } }
+  ... on SubIssueAddedEvent { actor { ...Actor } createdAt }
+  ... on SubIssueRemovedEvent { actor { ...Actor } createdAt }
+  ... on SubscribedEvent { actor { ...Actor } createdAt }
+  ... on TransferredEvent { actor { ...Actor } createdAt fromRepository { nameWithOwner } }
+  ... on UnassignedEvent { actor { ...Actor } createdAt assignee { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Organization { login } } }
+  ... on UnlabeledEvent { actor { ...Actor } createdAt label { name } }
+  ... on UnlockedEvent { actor { ...Actor } createdAt }
+  ... on UnmarkedAsDuplicateEvent { actor { ...Actor } createdAt isCrossRepository }
+  ... on UnpinnedEvent { actor { ...Actor } createdAt }
+  ... on UnsubscribedEvent { actor { ...Actor } createdAt }
+  ... on UserBlockedEvent { actor { ...Actor } createdAt blockDuration subject { login } }
+}

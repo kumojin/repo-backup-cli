@@ -100,13 +100,23 @@ func newMirrorBackupUseCase(t *testing.T, repos []gh.Repository) (*MockListPriva
 		lister.EXPECT().Do(mock.Anything, "kumojin").Return(repos, nil)
 	}
 	mirrorer := NewMockRepositoryMirrorer(t)
-	return lister, mirrorer, NewMirrorBackupUseCase(lister, mirrorer, &fakeMetadataExporter{issues: "[]"})
+	return lister, mirrorer, NewMirrorBackupUseCase(lister, mirrorer, &fakeMetadataExporter{issues: "[]", pulls: "[]"})
 }
 
 type fakeMetadataExporter struct {
 	issues   string
+	pulls    string
 	warnings []string
 	err      error
+	pullsErr error
+}
+
+func (f *fakeMetadataExporter) ExportPulls(_ context.Context, _ string, _ string, out io.Writer) ([]string, error) {
+	if f.pullsErr != nil {
+		return nil, f.pullsErr
+	}
+	_, err := io.WriteString(out, f.pulls)
+	return nil, err
 }
 
 func (f *fakeMetadataExporter) ExportIssues(_ context.Context, _ string, _ string, out io.Writer) ([]string, error) {
@@ -134,8 +144,8 @@ func TestMirrorBackupUseCase_ArchivesEveryRepositoryThenTheManifest(t *testing.T
 	require.NoError(t, err)
 	entries := readArchive(t, archive.Bytes())
 	assert.Equal(t, []string{
-		"repos/api/git/", "repos/api/git/HEAD", "repos/api/git/refs/", "repos/api/git/refs/heads/", "repos/api/issues.json",
-		"repos/web/git/", "repos/web/git/HEAD", "repos/web/git/refs/", "repos/web/git/refs/heads/", "repos/web/issues.json",
+		"repos/api/git/", "repos/api/git/HEAD", "repos/api/git/refs/", "repos/api/git/refs/heads/", "repos/api/issues.json", "repos/api/pulls.json",
+		"repos/web/git/", "repos/web/git/HEAD", "repos/web/git/refs/", "repos/web/git/refs/heads/", "repos/web/issues.json", "repos/web/pulls.json",
 		"manifest.json",
 	}, entryNames(entries))
 	assert.Equal(t, "ref: refs/heads/main\n", entries[1].content)
@@ -353,7 +363,7 @@ func TestMirrorBackupUseCase_LeavesTheRepositoryOutWhenItsWikiCannotBeMirrored(t
 }
 
 func TestMirrorBackupUseCase_ArchivesTheIssuesNextToTheRepository(t *testing.T) {
-	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{issues: `[{"number":1}]`})
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{issues: `[{"number":1}]`, pulls: "[]"})
 	mirrorSucceeds(mirrorer, "api")
 	var archive bytes.Buffer
 
@@ -372,6 +382,7 @@ func TestMirrorBackupUseCase_ArchivesTheIssuesNextToTheRepository(t *testing.T) 
 func TestMirrorBackupUseCase_RecordsTheExportWarningsInTheManifest(t *testing.T) {
 	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{
 		issues:   "[]",
+		pulls:    "[]",
 		warnings: []string{"GraphQL query partially failed: repository.issues.nodes.0.author: Could not resolve to a User"},
 	})
 	mirrorSucceeds(mirrorer, "api")
@@ -428,4 +439,31 @@ func TestMirrorBackupUseCase_AbortsWhenGitHubRedirectsTheExportToAnotherHost(t *
 
 	assert.ErrorIs(t, err, githubapp.ErrRedirectToAnotherHost)
 	assert.NotErrorIs(t, err, ErrPartialBackup)
+}
+
+func TestMirrorBackupUseCase_ArchivesThePullRequestsNextToTheRepository(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{issues: "[]", pulls: `[{"number":12}]`})
+	mirrorSucceeds(mirrorer, "api")
+	var archive bytes.Buffer
+
+	require.NoError(t, useCase.Do(context.Background(), "kumojin", &archive))
+
+	for _, entry := range readArchive(t, archive.Bytes()) {
+		if entry.name == "repos/api/pulls.json" {
+			assert.JSONEq(t, `[{"number":12}]`, entry.content)
+			return
+		}
+	}
+	t.Fatal("repos/api/pulls.json missing from the archive")
+}
+
+func TestMirrorBackupUseCase_LeavesTheRepositoryOutWhenItsPullRequestsCannotBeExported(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{issues: "[]", pullsErr: errors.New("GraphQL request failed with HTTP 502")})
+	mirrorSucceeds(mirrorer, "api")
+	var archive bytes.Buffer
+
+	err := useCase.Do(context.Background(), "kumojin", &archive)
+
+	assert.ErrorIs(t, err, ErrPartialBackup)
+	assert.Equal(t, "api", readManifest(t, readArchive(t, archive.Bytes())).Failures[0].Name)
 }
