@@ -6,7 +6,6 @@ import (
 
 	appContext "github.com/kumojin/repo-backup-cli/context"
 	"github.com/kumojin/repo-backup-cli/pkg/config"
-	"github.com/kumojin/repo-backup-cli/pkg/github"
 	"github.com/kumojin/repo-backup-cli/pkg/logging"
 	"github.com/kumojin/repo-backup-cli/pkg/uc"
 
@@ -59,7 +58,7 @@ func runLocalBackupCommand(_ *cobra.Command, _ []string) error {
 
 	logger = logger.With(slog.String("organization", cfg.Organization))
 
-	createBackupUseCase, err := getCreateBackupUseCase(cfg)
+	createBackupUseCase, err := getCreateBackupUseCase(ctx, cfg)
 	if err != nil {
 		logger.Error("could not create backup use case", slog.Any("error", err))
 		return err
@@ -98,7 +97,7 @@ func runRemoteBackupCommand(_ *cobra.Command, _ []string) error {
 		return err
 	}
 
-	createBackupUseCase, err := getCreateBackupUseCase(cfg)
+	createBackupUseCase, err := getCreateBackupUseCase(ctx, cfg)
 	if err != nil {
 		logger.Error("could not create backup use case", slog.Any("error", err))
 		return err
@@ -119,12 +118,11 @@ func runRemoteBackupCommand(_ *cobra.Command, _ []string) error {
 	return nil
 }
 
-func getCreateBackupUseCase(cfg *config.Config) (uc.CreateBackupUseCase, error) {
-	ghClient, err := appContext.GetGithubClient(cfg)
+func getCreateBackupUseCase(ctx context.Context, cfg *config.Config) (uc.CreateBackupUseCase, error) {
+	githubClient, err := appContext.GetGitHubClient(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	githubClient := github.NewClient(ghClient)
 
 	return uc.NewCreateBackupUseCase(
 		githubClient,

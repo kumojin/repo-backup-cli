@@ -17,7 +17,8 @@ const (
 	objectStorageBucketNameKey   = "OBJECT_STORAGE_BUCKET_NAME"
 	objectStorageUseSSLKey       = "OBJECT_STORAGE_USE_SSL"
 	storageBackendKey            = "STORAGE_BACKEND"
-	githubTokenKey               = "CLI_GITHUB_TOKEN"
+	githubAppIDKey               = "GITHUB_APP_ID"
+	githubAppKeyIDKey            = "GITHUB_APP_KEY_ID"
 	sentryDsnKey                 = "SENTRY_DSN"
 )
 
@@ -35,7 +36,7 @@ type Config struct {
 	AzureStorageConfig  AzureStorageConfig
 	ObjectStorageConfig ObjectStorageConfig
 	SentryConfig        SentryConfig
-	GitHubToken         string
+	GitHubAppConfig     GitHubAppConfig
 	Organization        string
 	StorageBackend      string
 }
@@ -54,9 +55,9 @@ func New(filepath string) (*Config, error) {
 		}
 	}
 
-	token := viper.GetString(githubTokenKey)
-	if token == "" {
-		return nil, fmt.Errorf("github token is not set in the configuration file")
+	gitHubAppConfig, err := newGitHubAppConfig()
+	if err != nil {
+		return nil, fmt.Errorf("invalid GitHub App configuration: %w", err)
 	}
 
 	storageBackend := viper.GetString(storageBackendKey)
@@ -72,7 +73,7 @@ func New(filepath string) (*Config, error) {
 	return &Config{
 		AzureStorageConfig:  azureStorageConfig,
 		ObjectStorageConfig: objectStorageConfig,
-		GitHubToken:         token,
+		GitHubAppConfig:     gitHubAppConfig,
 		SentryConfig:        NewSentryConfig(),
 		StorageBackend:      storageBackend,
 	}, nil
