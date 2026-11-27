@@ -26,6 +26,7 @@ var ErrPartialBackup = errors.New("some repositories could not be backed up")
 
 type RepositoryMirrorer interface {
 	Mirror(ctx context.Context, remoteURL string, dest string) error
+	MirrorIfExists(ctx context.Context, remoteURL string, dest string) (bool, error)
 	Refs(ctx context.Context, gitDir string) (map[string]string, error)
 }
 
@@ -44,6 +45,7 @@ type ManifestRepository struct {
 	Visibility    string            `json:"visibility"`
 	Topics        []string          `json:"topics"`
 	Refs          map[string]string `json:"refs"`
+	Wiki          bool              `json:"wiki"`
 }
 
 type ManifestFailure struct {
@@ -158,8 +160,22 @@ func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir str
 		return ManifestRepository{}, classifyRepositoryError(ctx, err)
 	}
 
+	wikiDir := filepath.Join(repoDir, "wiki")
+	hasWiki := false
+	if repo.GetHasWiki() {
+		hasWiki, err = uc.mirrorer.MirrorIfExists(ctx, wikiCloneURL(repo.GetCloneURL()), wikiDir)
+		if err != nil {
+			return ManifestRepository{}, classifyRepositoryError(ctx, err)
+		}
+	}
+
 	if err := writer.addDirectory(ctx, path.Join("repos", repo.GetName(), "git"), gitDir); err != nil {
 		return ManifestRepository{}, err
+	}
+	if hasWiki {
+		if err := writer.addDirectory(ctx, path.Join("repos", repo.GetName(), "wiki"), wikiDir); err != nil {
+			return ManifestRepository{}, err
+		}
 	}
 
 	return ManifestRepository{
@@ -170,7 +186,12 @@ func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir str
 		Visibility:    repo.GetVisibility(),
 		Topics:        append([]string{}, repo.Topics...),
 		Refs:          refs,
+		Wiki:          hasWiki,
 	}, nil
+}
+
+func wikiCloneURL(cloneURL string) string {
+	return strings.TrimSuffix(cloneURL, ".git") + ".wiki.git"
 }
 
 func failedRepositoryNames(failures []ManifestFailure) string {

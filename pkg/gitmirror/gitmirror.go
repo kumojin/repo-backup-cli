@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -30,7 +31,12 @@ const (
 	installationTokenUser         = "x-access-token"
 )
 
-var ErrTokenUnavailable = errors.New("installation token unavailable")
+var (
+	ErrTokenUnavailable   = errors.New("installation token unavailable")
+	errRepositoryNotFound = errors.New("repository not found")
+
+	gitHubRepositoryNotFound = regexp.MustCompile(`(?m)^(remote: Repository not found\.|fatal: repository '[^']*' not found)$`)
+)
 
 type TokenSource interface {
 	Token(ctx context.Context) (string, error)
@@ -83,6 +89,18 @@ func exponentialBackoff(failedAttempt int) time.Duration {
 }
 
 func (m *Mirrorer) Mirror(ctx context.Context, remoteURL string, dest string) error {
+	return m.mirror(ctx, remoteURL, dest, false)
+}
+
+func (m *Mirrorer) MirrorIfExists(ctx context.Context, remoteURL string, dest string) (bool, error) {
+	err := m.mirror(ctx, remoteURL, dest, true)
+	if errors.Is(err, errRepositoryNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (m *Mirrorer) mirror(ctx context.Context, remoteURL string, dest string, missingIsFinal bool) error {
 	if !filepath.IsAbs(dest) {
 		return fmt.Errorf("git mirror destination must be an absolute path, got %q", dest)
 	}
@@ -104,6 +122,9 @@ func (m *Mirrorer) Mirror(ctx context.Context, remoteURL string, dest string) er
 			return ctx.Err()
 		}
 		if errors.Is(lastErr, ErrTokenUnavailable) || errors.Is(lastErr, exec.ErrNotFound) {
+			return lastErr
+		}
+		if missingIsFinal && errors.Is(lastErr, errRepositoryNotFound) {
 			return lastErr
 		}
 	}
@@ -136,7 +157,11 @@ func (m *Mirrorer) cloneOnce(ctx context.Context, remoteURL string, dest string)
 		if attemptCtx.Err() != nil && ctx.Err() == nil {
 			return fmt.Errorf("git clone timed out after %s: %w", m.attemptTimeout, attemptCtx.Err())
 		}
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+		gitError := strings.TrimSpace(stderr.String())
+		if gitHubRepositoryNotFound.MatchString(gitError) {
+			return fmt.Errorf("%w: %w: %s", errRepositoryNotFound, err, gitError)
+		}
+		return fmt.Errorf("%w: %s", err, gitError)
 	}
 
 	return nil

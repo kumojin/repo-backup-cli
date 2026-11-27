@@ -425,6 +425,78 @@ func (_c *MockRepositoryMirrorer_Mirror_Call) RunAndReturn(run func(ctx context.
 	return _c
 }
 
+// MirrorIfExists provides a mock function for the type MockRepositoryMirrorer
+func (_mock *MockRepositoryMirrorer) MirrorIfExists(ctx context.Context, remoteURL string, dest string) (bool, error) {
+	ret := _mock.Called(ctx, remoteURL, dest)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MirrorIfExists")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (bool, error)); ok {
+		return returnFunc(ctx, remoteURL, dest)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) bool); ok {
+		r0 = returnFunc(ctx, remoteURL, dest)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, remoteURL, dest)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepositoryMirrorer_MirrorIfExists_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MirrorIfExists'
+type MockRepositoryMirrorer_MirrorIfExists_Call struct {
+	*mock.Call
+}
+
+// MirrorIfExists is a helper method to define mock.On call
+//   - ctx context.Context
+//   - remoteURL string
+//   - dest string
+func (_e *MockRepositoryMirrorer_Expecter) MirrorIfExists(ctx any, remoteURL any, dest any) *MockRepositoryMirrorer_MirrorIfExists_Call {
+	return &MockRepositoryMirrorer_MirrorIfExists_Call{Call: _e.mock.On("MirrorIfExists", ctx, remoteURL, dest)}
+}
+
+func (_c *MockRepositoryMirrorer_MirrorIfExists_Call) Run(run func(ctx context.Context, remoteURL string, dest string)) *MockRepositoryMirrorer_MirrorIfExists_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepositoryMirrorer_MirrorIfExists_Call) Return(b bool, err error) *MockRepositoryMirrorer_MirrorIfExists_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockRepositoryMirrorer_MirrorIfExists_Call) RunAndReturn(run func(ctx context.Context, remoteURL string, dest string) (bool, error)) *MockRepositoryMirrorer_MirrorIfExists_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Refs provides a mock function for the type MockRepositoryMirrorer
 func (_mock *MockRepositoryMirrorer) Refs(ctx context.Context, gitDir string) (map[string]string, error) {
 	ret := _mock.Called(ctx, gitDir)
