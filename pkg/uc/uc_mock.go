@@ -6,6 +6,7 @@ package uc
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"github.com/google/go-github/v93/github"
@@ -18,10 +19,19 @@ func NewMockCreateBackupUseCase(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockCreateBackupUseCase {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockCreateBackupUseCase{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -74,7 +84,7 @@ type MockCreateBackupUseCase_Do_Call struct {
 //   - ctx context.Context
 //   - organization string
 //   - saveBackupFunc SaveBackupFunc
-func (_e *MockCreateBackupUseCase_Expecter) Do(ctx interface{}, organization interface{}, saveBackupFunc interface{}) *MockCreateBackupUseCase_Do_Call {
+func (_e *MockCreateBackupUseCase_Expecter) Do(ctx any, organization any, saveBackupFunc any) *MockCreateBackupUseCase_Do_Call {
 	return &MockCreateBackupUseCase_Do_Call{Call: _e.mock.On("Do", ctx, organization, saveBackupFunc)}
 }
 
@@ -137,7 +147,7 @@ type MockCreateBackupUseCase_WithPollingInterval_Call struct {
 
 // WithPollingInterval is a helper method to define mock.On call
 //   - interval time.Duration
-func (_e *MockCreateBackupUseCase_Expecter) WithPollingInterval(interval interface{}) *MockCreateBackupUseCase_WithPollingInterval_Call {
+func (_e *MockCreateBackupUseCase_Expecter) WithPollingInterval(interval any) *MockCreateBackupUseCase_WithPollingInterval_Call {
 	return &MockCreateBackupUseCase_WithPollingInterval_Call{Call: _e.mock.On("WithPollingInterval", interval)}
 }
 
@@ -170,10 +180,19 @@ func NewMockCreateLocalBackupUseCase(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockCreateLocalBackupUseCase {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockCreateLocalBackupUseCase{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -226,7 +245,7 @@ type MockCreateLocalBackupUseCase_Do_Call struct {
 //   - ctx context.Context
 //   - organization string
 //   - backupPath string
-func (_e *MockCreateLocalBackupUseCase_Expecter) Do(ctx interface{}, organization interface{}, backupPath interface{}) *MockCreateLocalBackupUseCase_Do_Call {
+func (_e *MockCreateLocalBackupUseCase_Expecter) Do(ctx any, organization any, backupPath any) *MockCreateLocalBackupUseCase_Do_Call {
 	return &MockCreateLocalBackupUseCase_Do_Call{Call: _e.mock.On("Do", ctx, organization, backupPath)}
 }
 
@@ -269,10 +288,19 @@ func NewMockCreateRemoteBackupUseCase(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockCreateRemoteBackupUseCase {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockCreateRemoteBackupUseCase{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -324,7 +352,7 @@ type MockCreateRemoteBackupUseCase_Do_Call struct {
 // Do is a helper method to define mock.On call
 //   - ctx context.Context
 //   - organization string
-func (_e *MockCreateRemoteBackupUseCase_Expecter) Do(ctx interface{}, organization interface{}) *MockCreateRemoteBackupUseCase_Do_Call {
+func (_e *MockCreateRemoteBackupUseCase_Expecter) Do(ctx any, organization any) *MockCreateRemoteBackupUseCase_Do_Call {
 	return &MockCreateRemoteBackupUseCase_Do_Call{Call: _e.mock.On("Do", ctx, organization)}
 }
 
@@ -362,10 +390,19 @@ func NewMockGetOrganizationArchiveUrlUseCase(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockGetOrganizationArchiveUrlUseCase {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockGetOrganizationArchiveUrlUseCase{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -418,7 +455,7 @@ type MockGetOrganizationArchiveUrlUseCase_Do_Call struct {
 //   - ctx context.Context
 //   - organization string
 //   - organizationID int64
-func (_e *MockGetOrganizationArchiveUrlUseCase_Expecter) Do(ctx interface{}, organization interface{}, organizationID interface{}) *MockGetOrganizationArchiveUrlUseCase_Do_Call {
+func (_e *MockGetOrganizationArchiveUrlUseCase_Expecter) Do(ctx any, organization any, organizationID any) *MockGetOrganizationArchiveUrlUseCase_Do_Call {
 	return &MockGetOrganizationArchiveUrlUseCase_Do_Call{Call: _e.mock.On("Do", ctx, organization, organizationID)}
 }
 
@@ -482,7 +519,7 @@ type MockGetOrganizationArchiveUrlUseCase_WithDurationOptions_Call struct {
 // WithDurationOptions is a helper method to define mock.On call
 //   - timeout time.Duration
 //   - ticker time.Duration
-func (_e *MockGetOrganizationArchiveUrlUseCase_Expecter) WithDurationOptions(timeout interface{}, ticker interface{}) *MockGetOrganizationArchiveUrlUseCase_WithDurationOptions_Call {
+func (_e *MockGetOrganizationArchiveUrlUseCase_Expecter) WithDurationOptions(timeout any, ticker any) *MockGetOrganizationArchiveUrlUseCase_WithDurationOptions_Call {
 	return &MockGetOrganizationArchiveUrlUseCase_WithDurationOptions_Call{Call: _e.mock.On("WithDurationOptions", timeout, ticker)}
 }
 
@@ -520,10 +557,19 @@ func NewMockListPrivateReposUseCase(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockListPrivateReposUseCase {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockListPrivateReposUseCase{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -577,7 +623,7 @@ type MockListPrivateReposUseCase_Do_Call struct {
 // Do is a helper method to define mock.On call
 //   - ctx context.Context
 //   - organization string
-func (_e *MockListPrivateReposUseCase_Expecter) Do(ctx interface{}, organization interface{}) *MockListPrivateReposUseCase_Do_Call {
+func (_e *MockListPrivateReposUseCase_Expecter) Do(ctx any, organization any) *MockListPrivateReposUseCase_Do_Call {
 	return &MockListPrivateReposUseCase_Do_Call{Call: _e.mock.On("Do", ctx, organization)}
 }
 
@@ -605,6 +651,272 @@ func (_c *MockListPrivateReposUseCase_Do_Call) Return(repositorys []github.Repos
 }
 
 func (_c *MockListPrivateReposUseCase_Do_Call) RunAndReturn(run func(ctx context.Context, organization string) ([]github.Repository, error)) *MockListPrivateReposUseCase_Do_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockRepositoryMirrorer creates a new instance of MockRepositoryMirrorer. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockRepositoryMirrorer(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockRepositoryMirrorer {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockRepositoryMirrorer{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockRepositoryMirrorer is an autogenerated mock type for the RepositoryMirrorer type
+type MockRepositoryMirrorer struct {
+	mock.Mock
+}
+
+type MockRepositoryMirrorer_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockRepositoryMirrorer) EXPECT() *MockRepositoryMirrorer_Expecter {
+	return &MockRepositoryMirrorer_Expecter{mock: &_m.Mock}
+}
+
+// Mirror provides a mock function for the type MockRepositoryMirrorer
+func (_mock *MockRepositoryMirrorer) Mirror(ctx context.Context, remoteURL string, dest string) error {
+	ret := _mock.Called(ctx, remoteURL, dest)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Mirror")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) error); ok {
+		r0 = returnFunc(ctx, remoteURL, dest)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockRepositoryMirrorer_Mirror_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Mirror'
+type MockRepositoryMirrorer_Mirror_Call struct {
+	*mock.Call
+}
+
+// Mirror is a helper method to define mock.On call
+//   - ctx context.Context
+//   - remoteURL string
+//   - dest string
+func (_e *MockRepositoryMirrorer_Expecter) Mirror(ctx any, remoteURL any, dest any) *MockRepositoryMirrorer_Mirror_Call {
+	return &MockRepositoryMirrorer_Mirror_Call{Call: _e.mock.On("Mirror", ctx, remoteURL, dest)}
+}
+
+func (_c *MockRepositoryMirrorer_Mirror_Call) Run(run func(ctx context.Context, remoteURL string, dest string)) *MockRepositoryMirrorer_Mirror_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepositoryMirrorer_Mirror_Call) Return(err error) *MockRepositoryMirrorer_Mirror_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockRepositoryMirrorer_Mirror_Call) RunAndReturn(run func(ctx context.Context, remoteURL string, dest string) error) *MockRepositoryMirrorer_Mirror_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Refs provides a mock function for the type MockRepositoryMirrorer
+func (_mock *MockRepositoryMirrorer) Refs(ctx context.Context, gitDir string) (map[string]string, error) {
+	ret := _mock.Called(ctx, gitDir)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Refs")
+	}
+
+	var r0 map[string]string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (map[string]string, error)); ok {
+		return returnFunc(ctx, gitDir)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) map[string]string); ok {
+		r0 = returnFunc(ctx, gitDir)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[string]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, gitDir)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepositoryMirrorer_Refs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Refs'
+type MockRepositoryMirrorer_Refs_Call struct {
+	*mock.Call
+}
+
+// Refs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - gitDir string
+func (_e *MockRepositoryMirrorer_Expecter) Refs(ctx any, gitDir any) *MockRepositoryMirrorer_Refs_Call {
+	return &MockRepositoryMirrorer_Refs_Call{Call: _e.mock.On("Refs", ctx, gitDir)}
+}
+
+func (_c *MockRepositoryMirrorer_Refs_Call) Run(run func(ctx context.Context, gitDir string)) *MockRepositoryMirrorer_Refs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepositoryMirrorer_Refs_Call) Return(stringToString map[string]string, err error) *MockRepositoryMirrorer_Refs_Call {
+	_c.Call.Return(stringToString, err)
+	return _c
+}
+
+func (_c *MockRepositoryMirrorer_Refs_Call) RunAndReturn(run func(ctx context.Context, gitDir string) (map[string]string, error)) *MockRepositoryMirrorer_Refs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockMirrorBackupUseCase creates a new instance of MockMirrorBackupUseCase. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockMirrorBackupUseCase(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockMirrorBackupUseCase {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockMirrorBackupUseCase{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockMirrorBackupUseCase is an autogenerated mock type for the MirrorBackupUseCase type
+type MockMirrorBackupUseCase struct {
+	mock.Mock
+}
+
+type MockMirrorBackupUseCase_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockMirrorBackupUseCase) EXPECT() *MockMirrorBackupUseCase_Expecter {
+	return &MockMirrorBackupUseCase_Expecter{mock: &_m.Mock}
+}
+
+// Do provides a mock function for the type MockMirrorBackupUseCase
+func (_mock *MockMirrorBackupUseCase) Do(ctx context.Context, organization string, archive io.Writer) error {
+	ret := _mock.Called(ctx, organization, archive)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Do")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, io.Writer) error); ok {
+		r0 = returnFunc(ctx, organization, archive)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockMirrorBackupUseCase_Do_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Do'
+type MockMirrorBackupUseCase_Do_Call struct {
+	*mock.Call
+}
+
+// Do is a helper method to define mock.On call
+//   - ctx context.Context
+//   - organization string
+//   - archive io.Writer
+func (_e *MockMirrorBackupUseCase_Expecter) Do(ctx any, organization any, archive any) *MockMirrorBackupUseCase_Do_Call {
+	return &MockMirrorBackupUseCase_Do_Call{Call: _e.mock.On("Do", ctx, organization, archive)}
+}
+
+func (_c *MockMirrorBackupUseCase_Do_Call) Run(run func(ctx context.Context, organization string, archive io.Writer)) *MockMirrorBackupUseCase_Do_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 io.Writer
+		if args[2] != nil {
+			arg2 = args[2].(io.Writer)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockMirrorBackupUseCase_Do_Call) Return(err error) *MockMirrorBackupUseCase_Do_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockMirrorBackupUseCase_Do_Call) RunAndReturn(run func(ctx context.Context, organization string, archive io.Writer) error) *MockMirrorBackupUseCase_Do_Call {
 	_c.Call.Return(run)
 	return _c
 }

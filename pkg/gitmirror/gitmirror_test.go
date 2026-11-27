@@ -256,3 +256,28 @@ func TestMirrorStopsAHungCloneIncludingItsChildProcesses(t *testing.T) {
 	assert.ErrorContains(t, err, "timed out")
 	assert.Less(t, time.Since(started), 5*time.Second)
 }
+
+func TestRefsListsEveryRefOfAMirrorWithItsObject(t *testing.T) {
+	remote := newBareRepositoryWithHistory(t)
+	expected := map[string]string{}
+	for _, line := range strings.Split(runGit(t, remote, "for-each-ref", "--format=%(refname) %(objectname)"), "\n") {
+		name, object, _ := strings.Cut(line, " ")
+		expected[name] = object
+	}
+
+	refs, err := New(&staticTokenSource{}).Refs(context.Background(), remote)
+
+	require.NoError(t, err)
+	assert.Equal(t, expected, refs)
+	assert.Contains(t, refs, "refs/tags/v1.0.0")
+}
+
+func TestRefsOfAnEmptyMirrorIsEmpty(t *testing.T) {
+	remote := filepath.Join(t.TempDir(), "empty.git")
+	runGit(t, t.TempDir(), "init", "--quiet", "--bare", remote)
+
+	refs, err := New(&staticTokenSource{}).Refs(context.Background(), remote)
+
+	require.NoError(t, err)
+	assert.Empty(t, refs)
+}

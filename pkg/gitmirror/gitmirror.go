@@ -1,6 +1,7 @@
 package gitmirror
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -21,6 +22,7 @@ const (
 	authenticatedHost             = "https://github.com/"
 	defaultAllowedProtocols       = "https"
 	defaultAttemptTimeout         = 20 * time.Minute
+	refsTimeout                   = time.Minute
 	waitDelayAfterKill            = 10 * time.Second
 	stalledTransferBytesPerSecond = 1000
 	stalledTransferSeconds        = 60
@@ -138,6 +140,32 @@ func (m *Mirrorer) cloneOnce(ctx context.Context, remoteURL string, dest string)
 	}
 
 	return nil
+}
+
+func (m *Mirrorer) Refs(ctx context.Context, gitDir string) (map[string]string, error) {
+	refsCtx, cancel := context.WithTimeout(ctx, refsTimeout)
+	defer cancel()
+
+	var stdout bytes.Buffer
+	stderr := &boundedBuffer{limit: maxReportedStderrBytes}
+	cmd := exec.CommandContext(refsCtx, m.gitPath, "--git-dir", gitDir, "for-each-ref", "--format=%(refname) %(objectname)")
+	cmd.Env = m.isolatedEnv()
+	cmd.Stdout = &stdout
+	cmd.Stderr = stderr
+
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("failed to list the mirror's refs: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+
+	refs := map[string]string{}
+	for line := range strings.Lines(stdout.String()) {
+		name, object, found := strings.Cut(strings.TrimSpace(line), " ")
+		if found {
+			refs[name] = object
+		}
+	}
+
+	return refs, nil
 }
 
 type gitConfigEntry struct {

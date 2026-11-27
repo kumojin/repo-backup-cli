@@ -1,0 +1,182 @@
+package uc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	gh "github.com/google/go-github/v93/github"
+	"github.com/kumojin/repo-backup-cli/pkg/gitmirror"
+	"github.com/kumojin/repo-backup-cli/pkg/logging"
+)
+
+const manifestEntryName = "manifest.json"
+
+var gitHubRepositoryName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+var ErrPartialBackup = errors.New("some repositories could not be backed up")
+
+type RepositoryMirrorer interface {
+	Mirror(ctx context.Context, remoteURL string, dest string) error
+	Refs(ctx context.Context, gitDir string) (map[string]string, error)
+}
+
+type Manifest struct {
+	CreatedAt    time.Time            `json:"createdAt"`
+	Organization string               `json:"organization"`
+	Repositories []ManifestRepository `json:"repositories"`
+	Failures     []ManifestFailure    `json:"failures"`
+}
+
+type ManifestRepository struct {
+	Name          string            `json:"name"`
+	DefaultBranch string            `json:"defaultBranch"`
+	Archived      bool              `json:"archived"`
+	Description   string            `json:"description"`
+	Visibility    string            `json:"visibility"`
+	Topics        []string          `json:"topics"`
+	Refs          map[string]string `json:"refs"`
+}
+
+type ManifestFailure struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+type MirrorBackupUseCase interface {
+	Do(ctx context.Context, organization string, archive io.Writer) error
+}
+
+type mirrorBackupUseCase struct {
+	listPrivateReposUseCase ListPrivateReposUseCase
+	mirrorer                RepositoryMirrorer
+}
+
+func NewMirrorBackupUseCase(listPrivateReposUseCase ListPrivateReposUseCase, mirrorer RepositoryMirrorer) MirrorBackupUseCase {
+	return &mirrorBackupUseCase{listPrivateReposUseCase: listPrivateReposUseCase, mirrorer: mirrorer}
+}
+
+func (uc *mirrorBackupUseCase) Do(ctx context.Context, organization string, archive io.Writer) error {
+	manifest := Manifest{
+		CreatedAt:    getCurrentTime().UTC(),
+		Organization: organization,
+		Repositories: []ManifestRepository{},
+		Failures:     []ManifestFailure{},
+	}
+
+	repos, err := uc.listPrivateReposUseCase.Do(ctx, organization)
+	if err != nil {
+		return fmt.Errorf("failed to list private repositories: %w", err)
+	}
+
+	workDir, err := os.MkdirTemp("", "rbk-backup-*")
+	if err != nil {
+		return fmt.Errorf("failed to create a working directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(workDir) }()
+
+	writer, err := newArchiveWriter(archive)
+	if err != nil {
+		return err
+	}
+	logger := logging.NewLogger(ctx).With(slog.String("organization", organization))
+
+	for _, repo := range repos {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		backedUp, err := uc.backUpRepository(ctx, workDir, repo, writer)
+		if err != nil {
+			var repoErr *repositoryError
+			if !errors.As(err, &repoErr) {
+				return err
+			}
+			logger.Warn("repository left out of the backup", slog.String("repository", repo.GetName()), slog.String("reason", repoErr.Error()))
+			manifest.Failures = append(manifest.Failures, ManifestFailure{Name: repo.GetName(), Reason: repoErr.Error()})
+			continue
+		}
+		manifest.Repositories = append(manifest.Repositories, backedUp)
+	}
+
+	if err := writer.addJSON(manifestEntryName, manifest); err != nil {
+		return err
+	}
+	if err := writer.close(); err != nil {
+		return err
+	}
+
+	if len(manifest.Failures) > 0 {
+		return fmt.Errorf("%w: %s", ErrPartialBackup, failedRepositoryNames(manifest.Failures))
+	}
+
+	return nil
+}
+
+type repositoryError struct {
+	cause error
+}
+
+func (e *repositoryError) Error() string { return e.cause.Error() }
+
+func (e *repositoryError) Unwrap() error { return e.cause }
+
+func classifyRepositoryError(ctx context.Context, err error) error {
+	if ctx.Err() != nil || errors.Is(err, gitmirror.ErrTokenUnavailable) {
+		return err
+	}
+	return &repositoryError{cause: err}
+}
+
+func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir string, repo gh.Repository, writer *archiveWriter) (ManifestRepository, error) {
+	if !gitHubRepositoryName.MatchString(repo.GetName()) || repo.GetName() == "." || repo.GetName() == ".." {
+		return ManifestRepository{}, &repositoryError{cause: fmt.Errorf("repository name %q is not a valid path segment", repo.GetName())}
+	}
+
+	repoDir, err := os.MkdirTemp(workDir, "repo-*")
+	if err != nil {
+		return ManifestRepository{}, fmt.Errorf("failed to create a working directory for %s: %w", repo.GetName(), err)
+	}
+	defer func() { _ = os.RemoveAll(repoDir) }()
+
+	gitDir := filepath.Join(repoDir, "git")
+
+	if err := uc.mirrorer.Mirror(ctx, repo.GetCloneURL(), gitDir); err != nil {
+		return ManifestRepository{}, classifyRepositoryError(ctx, err)
+	}
+
+	refs, err := uc.mirrorer.Refs(ctx, gitDir)
+	if err != nil {
+		return ManifestRepository{}, classifyRepositoryError(ctx, err)
+	}
+
+	if err := writer.addDirectory(ctx, path.Join("repos", repo.GetName(), "git"), gitDir); err != nil {
+		return ManifestRepository{}, err
+	}
+
+	return ManifestRepository{
+		Name:          repo.GetName(),
+		DefaultBranch: repo.GetDefaultBranch(),
+		Archived:      repo.GetArchived(),
+		Description:   repo.GetDescription(),
+		Visibility:    repo.GetVisibility(),
+		Topics:        append([]string{}, repo.Topics...),
+		Refs:          refs,
+	}, nil
+}
+
+func failedRepositoryNames(failures []ManifestFailure) string {
+	names := make([]string, len(failures))
+	for i, failure := range failures {
+		names[i] = failure.Name
+	}
+	return strings.Join(names, ", ")
+}
