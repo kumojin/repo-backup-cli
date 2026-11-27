@@ -106,6 +106,12 @@ func runRemoteBackupCommand(_ *cobra.Command, _ []string) error {
 
 	logger = logger.With(slog.String("organization", cfg.Organization))
 
+	return appContext.GetMonitor(cfg).Run(func() error {
+		return backUpToRemoteStorage(ctx, cfg, logger)
+	})
+}
+
+func backUpToRemoteStorage(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 	blobRepository, err := appContext.NewBlobRepository(cfg)
 	if err != nil {
 		logger.Error("could not get blob repository", slog.Any("error", err))
