@@ -1,0 +1,8 @@
+query($owner: String!, $name: String!, $after: String, $pageSize: Int!) {
+  repository(owner: $owner, name: $name) {
+    milestones(first: $pageSize, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number title description state dueOn createdAt updatedAt closedAt creator { login } }
+    }
+  }
+}

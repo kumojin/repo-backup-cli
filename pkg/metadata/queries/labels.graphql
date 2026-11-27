@@ -1,0 +1,8 @@
+query($owner: String!, $name: String!, $after: String, $pageSize: Int!) {
+  repository(owner: $owner, name: $name) {
+    labels(first: $pageSize, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { name color description isDefault createdAt updatedAt }
+    }
+  }
+}

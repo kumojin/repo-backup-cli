@@ -1,0 +1,10 @@
+query($id: ID!, $after: String, $pageSize: Int!) {
+  node(id: $id) {
+    ... on Team {
+      repositories(first: $pageSize, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes: edges { permission node { name } }
+      }
+    }
+  }
+}

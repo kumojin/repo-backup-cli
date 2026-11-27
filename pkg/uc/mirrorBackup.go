@@ -24,7 +24,7 @@ const manifestEntryName = "manifest.json"
 
 var gitHubRepositoryName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-var ErrPartialBackup = errors.New("some repositories could not be backed up")
+var ErrPartialBackup = errors.New("some parts of the organization could not be backed up")
 
 type RepositoryMirrorer interface {
 	Mirror(ctx context.Context, remoteURL string, dest string) error
@@ -32,9 +32,14 @@ type RepositoryMirrorer interface {
 	Refs(ctx context.Context, gitDir string) (map[string]string, error)
 }
 
-type RepositoryMetadataExporter interface {
+type MetadataExporter interface {
 	ExportIssues(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
 	ExportPulls(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
+	ExportLabels(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
+	ExportMilestones(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
+	ExportCommitComments(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
+	ExportBranchProtections(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
+	ExportTeams(ctx context.Context, organization string, out io.Writer) ([]string, error)
 }
 
 type metadataExport struct {
@@ -46,14 +51,20 @@ func (uc *mirrorBackupUseCase) metadataExports() []metadataExport {
 	return []metadataExport{
 		{fileName: "issues.json", export: uc.metadataExporter.ExportIssues},
 		{fileName: "pulls.json", export: uc.metadataExporter.ExportPulls},
+		{fileName: "labels.json", export: uc.metadataExporter.ExportLabels},
+		{fileName: "milestones.json", export: uc.metadataExporter.ExportMilestones},
+		{fileName: "commit_comments.json", export: uc.metadataExporter.ExportCommitComments},
+		{fileName: "branch_protections.json", export: uc.metadataExporter.ExportBranchProtections},
 	}
 }
 
 type Manifest struct {
-	CreatedAt    time.Time            `json:"createdAt"`
-	Organization string               `json:"organization"`
-	Repositories []ManifestRepository `json:"repositories"`
-	Failures     []ManifestFailure    `json:"failures"`
+	CreatedAt     time.Time            `json:"createdAt"`
+	Organization  string               `json:"organization"`
+	Repositories  []ManifestRepository `json:"repositories"`
+	Failures      []ManifestFailure    `json:"failures"`
+	TeamsWarnings []string             `json:"teamsWarnings,omitempty"`
+	TeamsError    string               `json:"teamsError,omitempty"`
 }
 
 type ManifestRepository struct {
@@ -80,13 +91,13 @@ type MirrorBackupUseCase interface {
 type mirrorBackupUseCase struct {
 	listPrivateReposUseCase ListPrivateReposUseCase
 	mirrorer                RepositoryMirrorer
-	metadataExporter        RepositoryMetadataExporter
+	metadataExporter        MetadataExporter
 }
 
 func NewMirrorBackupUseCase(
 	listPrivateReposUseCase ListPrivateReposUseCase,
 	mirrorer RepositoryMirrorer,
-	metadataExporter RepositoryMetadataExporter,
+	metadataExporter MetadataExporter,
 ) MirrorBackupUseCase {
 	return &mirrorBackupUseCase{
 		listPrivateReposUseCase: listPrivateReposUseCase,
@@ -120,6 +131,17 @@ func (uc *mirrorBackupUseCase) Do(ctx context.Context, organization string, arch
 	}
 	logger := logging.NewLogger(ctx).With(slog.String("organization", organization))
 
+	teamsWarnings, err := uc.backUpTeams(ctx, workDir, organization, writer)
+	if err != nil {
+		var teamsErr *repositoryError
+		if !errors.As(err, &teamsErr) {
+			return err
+		}
+		logger.Warn("teams left out of the backup", slog.String("reason", err.Error()))
+		manifest.TeamsError = err.Error()
+	}
+	manifest.TeamsWarnings = teamsWarnings
+
 	for _, repo := range repos {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -145,8 +167,8 @@ func (uc *mirrorBackupUseCase) Do(ctx context.Context, organization string, arch
 		return err
 	}
 
-	if len(manifest.Failures) > 0 {
-		return fmt.Errorf("%w: %s", ErrPartialBackup, failedRepositoryNames(manifest.Failures))
+	if failed := failedParts(manifest); failed != "" {
+		return fmt.Errorf("%w: %s", ErrPartialBackup, failed)
 	}
 
 	return nil
@@ -159,6 +181,19 @@ type repositoryError struct {
 func (e *repositoryError) Error() string { return e.cause.Error() }
 
 func (e *repositoryError) Unwrap() error { return e.cause }
+
+func (uc *mirrorBackupUseCase) backUpTeams(ctx context.Context, workDir string, organization string, writer *archiveWriter) ([]string, error) {
+	teamsFile := filepath.Join(workDir, "teams.json")
+
+	warnings, err := exportToFile(teamsFile, func(out io.Writer) ([]string, error) {
+		return uc.metadataExporter.ExportTeams(ctx, organization, out)
+	})
+	if err != nil {
+		return nil, classifyRepositoryError(ctx, err)
+	}
+
+	return warnings, writer.addFile(ctx, "org/teams.json", teamsFile)
+}
 
 func classifyRepositoryError(ctx context.Context, err error) error {
 	if ctx.Err() != nil || errors.Is(err, gitmirror.ErrTokenUnavailable) || errors.Is(err, githubapp.ErrTokenUnavailable) || errors.Is(err, githubapp.ErrRedirectToAnotherHost) || errors.Is(err, ghgraphql.ErrRateLimitTooLong) {
@@ -258,10 +293,13 @@ func wikiCloneURL(cloneURL string) string {
 	return strings.TrimSuffix(cloneURL, ".git") + ".wiki.git"
 }
 
-func failedRepositoryNames(failures []ManifestFailure) string {
-	names := make([]string, len(failures))
-	for i, failure := range failures {
-		names[i] = failure.Name
+func failedParts(manifest Manifest) string {
+	var names []string
+	if manifest.TeamsError != "" {
+		names = append(names, "teams")
+	}
+	for _, failure := range manifest.Failures {
+		names = append(names, failure.Name)
 	}
 	return strings.Join(names, ", ")
 }

@@ -1,0 +1,10 @@
+query($id: ID!, $after: String, $pageSize: Int!) {
+  node(id: $id) {
+    ... on Team {
+      members(first: $pageSize, after: $after, membership: IMMEDIATE) {
+        pageInfo { hasNextPage endCursor }
+        nodes: edges { role node { login } }
+      }
+    }
+  }
+}
