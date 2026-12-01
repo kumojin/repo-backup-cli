@@ -281,3 +281,89 @@ func TestRefsOfAnEmptyMirrorIsEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, refs)
 }
+
+func TestMirrorIfExistsReportsAMissingRepositoryWithoutRetrying(t *testing.T) {
+	git := newFakeGit(t, 3)
+
+	found, err := New(&staticTokenSource{token: "ghs_installation"}, WithGitPath(git.path), WithBackoff(noBackoff)).
+		MirrorIfExists(context.Background(), "https://github.com/kumojin/api.wiki.git", filepath.Join(t.TempDir(), "wiki"))
+
+	require.NoError(t, err)
+	assert.False(t, found)
+	assert.Equal(t, 1, git.calls(t))
+}
+
+func TestMirrorIfExistsMirrorsAnExistingRepository(t *testing.T) {
+	remote := newBareRepositoryWithHistory(t)
+	dest := filepath.Join(t.TempDir(), "wiki")
+
+	found, err := New(&staticTokenSource{token: "ghs_installation"}, WithBackoff(noBackoff), WithAllowedProtocols("file")).
+		MirrorIfExists(context.Background(), "file://"+remote, dest)
+
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, "true", runGit(t, dest, "rev-parse", "--is-bare-repository"))
+}
+
+func TestMirrorIfExistsRetriesOtherFailures(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "git")
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho 'fatal: unable to access: Connection reset' >&2\nexit 128\n"), 0o700))
+	backoffs := 0
+
+	found, err := New(&staticTokenSource{token: "ghs_installation"}, WithGitPath(script),
+		WithBackoff(func(int) time.Duration { backoffs++; return 0 }),
+	).MirrorIfExists(context.Background(), "https://github.com/kumojin/api.wiki.git", filepath.Join(t.TempDir(), "wiki"))
+
+	assert.ErrorContains(t, err, "Connection reset")
+	assert.False(t, found)
+	assert.Equal(t, 2, backoffs)
+}
+
+func gitScriptFailingWith(t *testing.T, stderrPerCall ...string) (string, func() int) {
+	t.Helper()
+	dir := t.TempDir()
+	counter := filepath.Join(dir, "count")
+	script := "#!/bin/sh\nn=$(cat '" + counter + "' 2>/dev/null || echo 0)\nn=$((n + 1))\necho $n > '" + counter + "'\ncase $n in\n"
+	for i, stderr := range stderrPerCall {
+		script += strconv.Itoa(i+1) + ") printf '%s\\n' '" + strings.ReplaceAll(stderr, "'", `'\''`) + "' >&2; exit 128 ;;\n"
+	}
+	script += "esac\nexit 128\n"
+	path := filepath.Join(dir, "git")
+	require.NoError(t, os.WriteFile(path, []byte(script), 0o700))
+	return path, func() int {
+		content, err := os.ReadFile(counter)
+		require.NoError(t, err)
+		n, err := strconv.Atoi(strings.TrimSpace(string(content)))
+		require.NoError(t, err)
+		return n
+	}
+}
+
+func TestMirrorIfExistsStopsAtNotFoundAfterATransientFailure(t *testing.T) {
+	git, calls := gitScriptFailingWith(t,
+		"fatal: unable to access: Connection reset",
+		"fatal: repository 'https://github.com/kumojin/api.wiki.git/' not found",
+	)
+
+	found, err := New(&staticTokenSource{token: "ghs_installation"}, WithGitPath(git), WithBackoff(noBackoff)).
+		MirrorIfExists(context.Background(), "https://github.com/kumojin/api.wiki.git", filepath.Join(t.TempDir(), "wiki"))
+
+	require.NoError(t, err)
+	assert.False(t, found)
+	assert.Equal(t, 2, calls())
+}
+
+func TestMirrorIfExistsDoesNotMistakeAnUnrelatedNotFoundForAMissingRepository(t *testing.T) {
+	git, calls := gitScriptFailingWith(t,
+		"fatal: unable to access: CA file not found",
+		"fatal: unable to access: CA file not found",
+		"fatal: unable to access: CA file not found",
+	)
+
+	found, err := New(&staticTokenSource{token: "ghs_installation"}, WithGitPath(git), WithBackoff(noBackoff)).
+		MirrorIfExists(context.Background(), "https://github.com/kumojin/api.wiki.git", filepath.Join(t.TempDir(), "wiki"))
+
+	assert.ErrorContains(t, err, "CA file not found")
+	assert.False(t, found)
+	assert.Equal(t, 3, calls())
+}

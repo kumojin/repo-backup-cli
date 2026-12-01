@@ -215,6 +215,7 @@ If the backup aborts (no installation token, listing or upload failure, `SIGTERM
 ```
 manifest.json           run date, organization, each repository's metadata and refs, failed repositories
 repos/<repo>/git/       bare mirror of the repository (all branches, tags and refs)
+repos/<repo>/wiki/      bare mirror of the wiki, when the wiki is enabled and has pages
 ```
 
 `manifest.json` is the last entry of the archive. To restore a repository, extract it and clone from the mirror: `git clone repos/<repo>/git <repo>`.

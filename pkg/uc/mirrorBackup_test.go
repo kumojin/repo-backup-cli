@@ -260,3 +260,71 @@ func TestMirrorBackupUseCase_RecordsMissingTopicsAsAnEmptyList(t *testing.T) {
 	entries := readArchive(t, archive.Bytes())
 	assert.Contains(t, entries[len(entries)-1].content, `"topics": []`)
 }
+
+func repoWithWiki(name string) gh.Repository {
+	repo := privateRepo(name)
+	repo.HasWiki = new(true)
+	return repo
+}
+
+func TestMirrorBackupUseCase_ArchivesTheWikiNextToTheRepository(t *testing.T) {
+	_, mirrorer, useCase := newMirrorBackupUseCase(t, []gh.Repository{repoWithWiki("api")})
+	mirrorSucceeds(mirrorer, "api")
+	mirrorer.EXPECT().
+		MirrorIfExists(mock.Anything, "https://github.com/kumojin/api.wiki.git", mock.Anything).
+		RunAndReturn(func(_ context.Context, _ string, dest string) (bool, error) {
+			_ = os.MkdirAll(dest, 0o700)
+			_ = os.WriteFile(filepath.Join(dest, "HEAD"), []byte("ref: refs/heads/master\n"), 0o600)
+			return true, nil
+		})
+	var archive bytes.Buffer
+
+	require.NoError(t, useCase.Do(context.Background(), "kumojin", &archive))
+
+	entries := readArchive(t, archive.Bytes())
+	assert.Contains(t, entryNames(entries), "repos/api/wiki/HEAD")
+	assert.True(t, readManifest(t, entries).Repositories[0].Wiki)
+}
+
+func TestMirrorBackupUseCase_DoesNotLookForAWikiWhenTheRepositoryHasNone(t *testing.T) {
+	repo := privateRepo("api")
+	repo.HasWiki = new(false)
+	_, mirrorer, useCase := newMirrorBackupUseCase(t, []gh.Repository{repo})
+	mirrorSucceeds(mirrorer, "api")
+	var archive bytes.Buffer
+
+	require.NoError(t, useCase.Do(context.Background(), "kumojin", &archive))
+
+	mirrorer.AssertNotCalled(t, "MirrorIfExists", mock.Anything, mock.Anything, mock.Anything)
+	assert.False(t, readManifest(t, readArchive(t, archive.Bytes())).Repositories[0].Wiki)
+}
+
+func TestMirrorBackupUseCase_TreatsAnEnabledButEmptyWikiAsNoWiki(t *testing.T) {
+	_, mirrorer, useCase := newMirrorBackupUseCase(t, []gh.Repository{repoWithWiki("api")})
+	mirrorSucceeds(mirrorer, "api")
+	mirrorer.EXPECT().MirrorIfExists(mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
+	var archive bytes.Buffer
+
+	require.NoError(t, useCase.Do(context.Background(), "kumojin", &archive))
+
+	entries := readArchive(t, archive.Bytes())
+	for _, name := range entryNames(entries) {
+		assert.NotContains(t, name, "repos/api/wiki")
+	}
+	assert.False(t, readManifest(t, entries).Repositories[0].Wiki)
+}
+
+func TestMirrorBackupUseCase_LeavesTheRepositoryOutWhenItsWikiCannotBeMirrored(t *testing.T) {
+	_, mirrorer, useCase := newMirrorBackupUseCase(t, []gh.Repository{repoWithWiki("api")})
+	mirrorer.EXPECT().Mirror(mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	mirrorer.EXPECT().Refs(mock.Anything, mock.Anything).Return(map[string]string{}, nil)
+	mirrorer.EXPECT().MirrorIfExists(mock.Anything, mock.Anything, mock.Anything).Return(false, errors.New("Connection reset"))
+	var archive bytes.Buffer
+
+	err := useCase.Do(context.Background(), "kumojin", &archive)
+
+	assert.ErrorIs(t, err, ErrPartialBackup)
+	manifest := readManifest(t, readArchive(t, archive.Bytes()))
+	assert.Empty(t, manifest.Repositories)
+	assert.Equal(t, "api", manifest.Failures[0].Name)
+}
