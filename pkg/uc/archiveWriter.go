@@ -74,6 +74,24 @@ func (w *archiveWriter) addDirectory(ctx context.Context, archivePath string, di
 	})
 }
 
+func (w *archiveWriter) addFile(ctx context.Context, archivePath string, filePath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	info, err := os.Stat(filePath)
+	if err != nil {
+		return fmt.Errorf("failed to read %s for the archive: %w", archivePath, err)
+	}
+
+	header := &tar.Header{Name: archivePath, Mode: 0o644, Size: info.Size(), ModTime: info.ModTime(), Typeflag: tar.TypeReg}
+	if err := w.tar.WriteHeader(header); err != nil {
+		return fmt.Errorf("failed to write the archive: %w", err)
+	}
+
+	return w.copyFile(filePath)
+}
+
 func (w *archiveWriter) copyFile(filePath string) error {
 	file, err := os.Open(filePath)
 	if err != nil {

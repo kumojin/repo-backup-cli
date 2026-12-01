@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -320,4 +321,29 @@ func TestQueryDoesNotRetryARefusedRedirect(t *testing.T) {
 	assert.NotErrorIs(t, err, ErrServerSide)
 	assert.Equal(t, int32(1), redirects.Load())
 	assert.Empty(t, waits.durations)
+}
+
+type failingTransport struct {
+	err   error
+	calls *int
+}
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	*f.calls++
+	return nil, f.err
+}
+
+func TestQueryDoesNotRetryAnErrorDeclaredNonRetryable(t *testing.T) {
+	tokenUnavailable := errors.New("installation token unavailable")
+	calls := 0
+	client := New(&http.Client{Transport: failingTransport{err: fmt.Errorf("signing failed: %w", tokenUnavailable), calls: &calls}},
+		WithSleep((&recordedWaits{}).sleep),
+		WithNonRetryableErrors(tokenUnavailable),
+	)
+
+	err := client.Query(context.Background(), "query { x }", nil, &viewerData{})
+
+	assert.ErrorIs(t, err, tokenUnavailable)
+	assert.NotErrorIs(t, err, ErrServerSide)
+	assert.Equal(t, 1, calls)
 }

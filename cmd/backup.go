@@ -10,9 +10,12 @@ import (
 
 	appContext "github.com/kumojin/repo-backup-cli/context"
 	"github.com/kumojin/repo-backup-cli/pkg/config"
+	"github.com/kumojin/repo-backup-cli/pkg/ghgraphql"
 	"github.com/kumojin/repo-backup-cli/pkg/github"
+	"github.com/kumojin/repo-backup-cli/pkg/githubapp"
 	"github.com/kumojin/repo-backup-cli/pkg/gitmirror"
 	"github.com/kumojin/repo-backup-cli/pkg/logging"
+	"github.com/kumojin/repo-backup-cli/pkg/metadata"
 	"github.com/kumojin/repo-backup-cli/pkg/uc"
 
 	"github.com/spf13/cobra"
@@ -143,5 +146,6 @@ func getMirrorBackupUseCase(ctx context.Context, cfg *config.Config) (uc.MirrorB
 	return uc.NewMirrorBackupUseCase(
 		uc.NewListPrivateReposUseCase(github.NewClient(installation.Client)),
 		gitmirror.New(installation),
+		metadata.NewExporter(ghgraphql.New(installation.HTTPClient(), ghgraphql.WithNonRetryableErrors(githubapp.ErrTokenUnavailable))),
 	), nil
 }

@@ -3,11 +3,13 @@ package githubapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/bradleyfalzon/ghinstallation/v2"
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -125,6 +127,51 @@ func TestInstallationClientDoesNotFollowARedirectToAnotherHost(t *testing.T) {
 	request, err := installation.Client.NewRequest(context.Background(), http.MethodGet, "redirect-to?target="+other.server.URL, nil)
 	require.NoError(t, err)
 	_, err = installation.Client.Do(request, nil)
+
+	assert.ErrorIs(t, err, ErrRedirectToAnotherHost)
+	assert.Empty(t, other.receivedAuthorizations)
+}
+
+type failingJWTSigner struct{}
+
+func (failingJWTSigner) Sign(jwt.Claims) (string, error) {
+	return "", errors.New("key vault refused to sign")
+}
+
+func TestInstallationHTTPClientReportsAnUnavailableTokenAsSuch(t *testing.T) {
+	api := newFakeGitHubAPI(t)
+	installation, err := NewInstallation(context.Background(), InstallationConfig{
+		AppID: 123456, Organization: "kumojin", APIBaseURL: api.server.URL,
+	}, fixedJWTSigner{}, http.DefaultTransport)
+	require.NoError(t, err)
+	installation.transport = ghinstallation.NewFromAppsTransport(mustAppsTransport(t, failingJWTSigner{}, api.server.URL), 99)
+
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, api.server.URL+"/graphql", nil)
+	require.NoError(t, err)
+	_, err = installation.HTTPClient().Do(request)
+
+	assert.ErrorIs(t, err, ErrTokenUnavailable)
+}
+
+func mustAppsTransport(t *testing.T, signer ghinstallation.Signer, baseURL string) *ghinstallation.AppsTransport {
+	t.Helper()
+	appsTransport, err := ghinstallation.NewAppsTransportWithOptions(http.DefaultTransport, 123456, ghinstallation.WithSigner(signer))
+	require.NoError(t, err)
+	appsTransport.BaseURL = baseURL
+	return appsTransport
+}
+
+func TestInstallationHTTPClientDoesNotFollowARedirectToAnotherHost(t *testing.T) {
+	api := newFakeGitHubAPI(t)
+	other := newOtherHost(t)
+	installation, err := NewInstallation(context.Background(), InstallationConfig{
+		AppID: 123456, Organization: "kumojin", APIBaseURL: api.server.URL,
+	}, fixedJWTSigner{}, http.DefaultTransport)
+	require.NoError(t, err)
+
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, api.server.URL+"/redirect-to?target="+other.server.URL, nil)
+	require.NoError(t, err)
+	_, err = installation.HTTPClient().Do(request)
 
 	assert.ErrorIs(t, err, ErrRedirectToAnotherHost)
 	assert.Empty(t, other.receivedAuthorizations)

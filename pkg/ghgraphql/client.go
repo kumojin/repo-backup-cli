@@ -40,10 +40,11 @@ var (
 type SleepFunc func(ctx context.Context, d time.Duration) error
 
 type Client struct {
-	httpClient *http.Client
-	endpoint   string
-	sleep      SleepFunc
-	now        func() time.Time
+	httpClient         *http.Client
+	endpoint           string
+	sleep              SleepFunc
+	now                func() time.Time
+	nonRetryableErrors []error
 }
 
 type Option func(*Client)
@@ -54,6 +55,10 @@ func WithEndpoint(endpoint string) Option {
 
 func WithSleep(sleep SleepFunc) Option {
 	return func(c *Client) { c.sleep = sleep }
+}
+
+func WithNonRetryableErrors(errs ...error) Option {
+	return func(c *Client) { c.nonRetryableErrors = append(c.nonRetryableErrors, errs...) }
 }
 
 func WithClock(now func() time.Time) Option {
@@ -154,6 +159,9 @@ func (c *Client) queryOnce(ctx context.Context, requestBody []byte, data any) er
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if c.isNonRetryable(err) {
+			return fmt.Errorf("GraphQL request failed: %w", err)
+		}
 		if redirectWasRefused(response) {
 			return fmt.Errorf("GraphQL request was redirected and the redirect was refused: %w", err)
 		}
@@ -204,6 +212,15 @@ func (c *Client) queryOnce(ctx context.Context, requestBody []byte, data any) er
 	}
 
 	return nil
+}
+
+func (c *Client) isNonRetryable(err error) bool {
+	for _, target := range c.nonRetryableErrors {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }
 
 func redirectWasRefused(responseReturnedWithError *http.Response) bool {
