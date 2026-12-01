@@ -1,0 +1,16 @@
+query($owner: String!, $name: String!, $after: String, $pageSize: Int!) {
+  repository(owner: $owner, name: $name) {
+    commitComments(first: $pageSize, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id author { login } body createdAt updatedAt path position commit { oid } reactionGroups { ...Reactions } }
+    }
+  }
+}
+
+fragment Reactions on ReactionGroup {
+  content
+  reactors(first: 10) {
+    totalCount
+    nodes { ... on User { login } ... on Bot { login } ... on Organization { login } ... on Mannequin { login } }
+  }
+}

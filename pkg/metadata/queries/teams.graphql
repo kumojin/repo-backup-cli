@@ -1,0 +1,28 @@
+query($login: String!, $after: String, $pageSize: Int!) {
+  organization(login: $login) {
+    teams(first: $pageSize, after: $after, orderBy: {field: NAME, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...TeamFields }
+    }
+  }
+}
+
+fragment TeamFields on Team {
+  id
+  slug
+  name
+  description
+  privacy
+  notificationSetting
+  parentTeam { slug }
+  members(first: 100, membership: IMMEDIATE) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    nodes: edges { role node { login } }
+  }
+  repositories(first: 100) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    nodes: edges { permission node { name } }
+  }
+}

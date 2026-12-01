@@ -104,11 +104,42 @@ func newMirrorBackupUseCase(t *testing.T, repos []gh.Repository) (*MockListPriva
 }
 
 type fakeMetadataExporter struct {
-	issues   string
-	pulls    string
-	warnings []string
-	err      error
-	pullsErr error
+	issues        string
+	pulls         string
+	warnings      []string
+	err           error
+	pullsErr      error
+	teamsErr      error
+	teamsWarnings []string
+}
+
+func writeEmptyArray(out io.Writer) ([]string, error) {
+	_, err := io.WriteString(out, "[]")
+	return nil, err
+}
+
+func (f *fakeMetadataExporter) ExportLabels(_ context.Context, _ string, _ string, out io.Writer) ([]string, error) {
+	return writeEmptyArray(out)
+}
+
+func (f *fakeMetadataExporter) ExportMilestones(_ context.Context, _ string, _ string, out io.Writer) ([]string, error) {
+	return writeEmptyArray(out)
+}
+
+func (f *fakeMetadataExporter) ExportCommitComments(_ context.Context, _ string, _ string, out io.Writer) ([]string, error) {
+	return writeEmptyArray(out)
+}
+
+func (f *fakeMetadataExporter) ExportBranchProtections(_ context.Context, _ string, _ string, out io.Writer) ([]string, error) {
+	return writeEmptyArray(out)
+}
+
+func (f *fakeMetadataExporter) ExportTeams(_ context.Context, _ string, out io.Writer) ([]string, error) {
+	if f.teamsErr != nil {
+		return nil, f.teamsErr
+	}
+	_, err := io.WriteString(out, `[{"slug":"devs"}]`)
+	return f.teamsWarnings, err
 }
 
 func (f *fakeMetadataExporter) ExportPulls(_ context.Context, _ string, _ string, out io.Writer) ([]string, error) {
@@ -143,12 +174,18 @@ func TestMirrorBackupUseCase_ArchivesEveryRepositoryThenTheManifest(t *testing.T
 
 	require.NoError(t, err)
 	entries := readArchive(t, archive.Bytes())
-	assert.Equal(t, []string{
-		"repos/api/git/", "repos/api/git/HEAD", "repos/api/git/refs/", "repos/api/git/refs/heads/", "repos/api/issues.json", "repos/api/pulls.json",
-		"repos/web/git/", "repos/web/git/HEAD", "repos/web/git/refs/", "repos/web/git/refs/heads/", "repos/web/issues.json", "repos/web/pulls.json",
-		"manifest.json",
-	}, entryNames(entries))
-	assert.Equal(t, "ref: refs/heads/main\n", entries[1].content)
+	repoEntries := func(repo string) []string {
+		return []string{
+			"repos/" + repo + "/git/", "repos/" + repo + "/git/HEAD", "repos/" + repo + "/git/refs/", "repos/" + repo + "/git/refs/heads/",
+			"repos/" + repo + "/issues.json", "repos/" + repo + "/pulls.json", "repos/" + repo + "/labels.json",
+			"repos/" + repo + "/milestones.json", "repos/" + repo + "/commit_comments.json", "repos/" + repo + "/branch_protections.json",
+		}
+	}
+	expected := append([]string{"org/teams.json"}, repoEntries("api")...)
+	expected = append(expected, repoEntries("web")...)
+	assert.Equal(t, append(expected, "manifest.json"), entryNames(entries))
+	assert.Equal(t, `[{"slug":"devs"}]`, entries[0].content)
+	assert.Equal(t, "ref: refs/heads/main\n", entries[2].content)
 	for _, entry := range entries {
 		assert.Zero(t, entry.header.Uid, entry.name)
 		assert.Zero(t, entry.header.Gid, entry.name)
@@ -217,8 +254,7 @@ type failingWriter struct{}
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("upload connection reset") }
 
 func TestMirrorBackupUseCase_AbortsWhenTheArchiveCannotBeWritten(t *testing.T) {
-	_, mirrorer, useCase := newMirrorBackupUseCase(t, []gh.Repository{privateRepo("api")})
-	mirrorSucceeds(mirrorer, "api")
+	_, _, useCase := newMirrorBackupUseCase(t, []gh.Repository{privateRepo("api")})
 
 	err := useCase.Do(context.Background(), "kumojin", failingWriter{})
 
@@ -249,7 +285,7 @@ func TestMirrorBackupUseCase_StillWritesTheManifestWhenEveryRepositoryFails(t *t
 
 	assert.ErrorIs(t, err, ErrPartialBackup)
 	entries := readArchive(t, archive.Bytes())
-	assert.Equal(t, []string{"manifest.json"}, entryNames(entries))
+	assert.Equal(t, []string{"org/teams.json", "manifest.json"}, entryNames(entries))
 	assert.Len(t, readManifest(t, entries).Failures, 2)
 }
 
@@ -466,4 +502,47 @@ func TestMirrorBackupUseCase_LeavesTheRepositoryOutWhenItsPullRequestsCannotBeEx
 
 	assert.ErrorIs(t, err, ErrPartialBackup)
 	assert.Equal(t, "api", readManifest(t, readArchive(t, archive.Bytes())).Failures[0].Name)
+}
+
+func TestMirrorBackupUseCase_StillBacksUpTheRepositoriesWhenTheTeamsCannotBeExported(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{
+		issues: "[]", pulls: "[]", teamsErr: errors.New("Could not resolve to an Organization"),
+	})
+	mirrorSucceeds(mirrorer, "api")
+	var archive bytes.Buffer
+
+	err := useCase.Do(context.Background(), "kumojin", &archive)
+
+	assert.ErrorIs(t, err, ErrPartialBackup)
+	assert.ErrorContains(t, err, "teams")
+	entries := readArchive(t, archive.Bytes())
+	assert.NotContains(t, entryNames(entries), "org/teams.json")
+	manifest := readManifest(t, entries)
+	assert.Len(t, manifest.Repositories, 1)
+	assert.Contains(t, manifest.TeamsError, "Could not resolve to an Organization")
+}
+
+func TestMirrorBackupUseCase_AbortsWhenTheTokenIsUnavailableDuringTheTeamsExport(t *testing.T) {
+	_, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{
+		teamsErr: fmt.Errorf("GraphQL request failed: %w", githubapp.ErrTokenUnavailable),
+	})
+
+	err := useCase.Do(context.Background(), "kumojin", io.Discard)
+
+	assert.ErrorIs(t, err, githubapp.ErrTokenUnavailable)
+	assert.NotErrorIs(t, err, ErrPartialBackup)
+}
+
+func TestMirrorBackupUseCase_RecordsTheTeamsWarningsInTheManifest(t *testing.T) {
+	mirrorer, useCase := newMirrorBackupUseCaseExporting(t, []gh.Repository{privateRepo("api")}, &fakeMetadataExporter{
+		issues: "[]", pulls: "[]",
+		teamsWarnings: []string{"GraphQL query partially failed: organization.teams.nodes.0.parentTeam: Could not resolve to a Team"},
+	})
+	mirrorSucceeds(mirrorer, "api")
+	var archive bytes.Buffer
+
+	require.NoError(t, useCase.Do(context.Background(), "kumojin", &archive))
+
+	manifest := readManifest(t, readArchive(t, archive.Bytes()))
+	assert.Equal(t, []string{"GraphQL query partially failed: organization.teams.nodes.0.parentTeam: Could not resolve to a Team"}, manifest.TeamsWarnings)
 }

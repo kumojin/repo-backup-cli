@@ -209,26 +209,48 @@ func (r *exportRun) nestedPageFetcher(id string, connection nestedConnection) gh
 	})
 }
 
-func (r *exportRun) repositoryPageFetcher(query string, owner string, name string, field string, extraVariables map[string]any) ghgraphql.FetchPage {
-	return ghgraphql.HalvingPageSizeOnServerSideErrors(topLevelPageSize, func(ctx context.Context, after string, pageSize int) (ghgraphql.Connection, error) {
-		var data struct {
-			Repository map[string]*ghgraphql.Connection `json:"repository"`
+type connectionRoot struct {
+	field     string
+	variables map[string]any
+	label     string
+}
+
+func repositoryRoot(owner string, name string) connectionRoot {
+	return connectionRoot{field: "repository", variables: map[string]any{"owner": owner, "name": name}, label: owner + "/" + name}
+}
+
+func organizationRoot(login string) connectionRoot {
+	return connectionRoot{field: "organization", variables: map[string]any{"login": login}, label: login}
+}
+
+type connectionPage struct {
+	query     string
+	field     string
+	pageSize  int
+	variables map[string]any
+}
+
+func (r *exportRun) rootPageFetcher(root connectionRoot, page connectionPage) ghgraphql.FetchPage {
+	return ghgraphql.HalvingPageSizeOnServerSideErrors(page.pageSize, func(ctx context.Context, after string, pageSize int) (ghgraphql.Connection, error) {
+		data := map[string]map[string]*ghgraphql.Connection{}
+		variables := map[string]any{"pageSize": pageSize}
+		for variable, value := range root.variables {
+			variables[variable] = value
 		}
-		variables := map[string]any{"owner": owner, "name": name, "pageSize": pageSize}
-		for variable, value := range extraVariables {
+		for variable, value := range page.variables {
 			variables[variable] = value
 		}
 		if after != "" {
 			variables["after"] = after
 		}
-		if err := r.query(ctx, query, variables, &data, "repository", field); err != nil {
+		if err := r.query(ctx, page.query, variables, &data, root.field, page.field); err != nil {
 			return ghgraphql.Connection{}, err
 		}
-		page := data.Repository[field]
-		if page == nil {
-			return ghgraphql.Connection{}, fmt.Errorf("GitHub returned no %s for %s/%s", field, owner, name)
+		connection := data[root.field][page.field]
+		if connection == nil {
+			return ghgraphql.Connection{}, fmt.Errorf("GitHub returned no %s for %s", page.field, root.label)
 		}
-		return *page, nil
+		return *connection, nil
 	})
 }
 

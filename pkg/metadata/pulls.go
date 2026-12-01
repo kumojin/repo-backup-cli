@@ -42,11 +42,16 @@ func (e *Exporter) ExportPulls(ctx context.Context, owner string, name string, o
 		[]string{"labels", "assignees"},
 	)
 
-	err := run.writeConnection(ctx, out, run.repositoryPageFetcher(pullsQuery, owner, name, "pullRequests", map[string]any{
-		"nestedPageSize":         pullsNestedPageSize,
-		"threadCommentsPageSize": pullsThreadCommentsPageSize,
-		"reactorsPageSize":       pullsReactorsPageSize,
-		"timelinePageSize":       pullsTimelinePageSize,
+	err := run.writeConnection(ctx, out, run.rootPageFetcher(repositoryRoot(owner, name), connectionPage{
+		query:    pullsQuery,
+		field:    "pullRequests",
+		pageSize: topLevelPageSize,
+		variables: map[string]any{
+			"nestedPageSize":         pullsNestedPageSize,
+			"threadCommentsPageSize": pullsThreadCommentsPageSize,
+			"reactorsPageSize":       pullsReactorsPageSize,
+			"timelinePageSize":       pullsTimelinePageSize,
+		},
 	}))
 	if err != nil {
 		return run.warnings, fmt.Errorf("failed to export the pull requests of %s/%s: %w", owner, name, err)

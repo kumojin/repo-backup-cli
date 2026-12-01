@@ -78,7 +78,7 @@ func runLocalBackupCommand(_ *cobra.Command, _ []string) error {
 
 	archivePath, err := usecase.Do(ctx, cfg.Organization, "archive.tar.gz")
 	if errors.Is(err, uc.ErrPartialBackup) {
-		logger.Error("backup completed without some repositories", slog.String("backupURL", archivePath), slog.Any("error", err))
+		logger.Error("backup completed with missing parts", slog.String("backupURL", archivePath), slog.Any("error", err))
 		return err
 	}
 	if err != nil {
@@ -122,7 +122,7 @@ func runRemoteBackupCommand(_ *cobra.Command, _ []string) error {
 
 	remoteUrl, err := usecase.Do(ctx, cfg.Organization)
 	if errors.Is(err, uc.ErrPartialBackup) {
-		logger.Error("backup completed without some repositories", slog.String("backupURL", remoteUrl), slog.Any("error", err))
+		logger.Error("backup completed with missing parts", slog.String("backupURL", remoteUrl), slog.Any("error", err))
 		return err
 	}
 	if err != nil {

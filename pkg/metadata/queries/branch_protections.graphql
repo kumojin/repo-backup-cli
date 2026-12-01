@@ -1,0 +1,8 @@
+query($owner: String!, $name: String!, $after: String, $pageSize: Int!) {
+  repository(owner: $owner, name: $name) {
+    branchProtectionRules(first: $pageSize, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id pattern creator { login } isAdminEnforced allowsDeletions allowsForcePushes blocksCreations lockBranch lockAllowsFetchAndMerge dismissesStaleReviews requireLastPushApproval requiresApprovingReviews requiredApprovingReviewCount requiresCodeOwnerReviews requiresCommitSignatures requiresConversationResolution requiresDeployments requiredDeploymentEnvironments requiresLinearHistory requiresStatusChecks requiresStrictStatusChecks requiredStatusCheckContexts requiredStatusChecks { context app { slug } } restrictsPushes restrictsReviewDismissals pushAllowances(first: 100) { totalCount nodes { actor { __typename ... on User { login } ... on Team { slug } ... on App { slug } } } } reviewDismissalAllowances(first: 100) { totalCount nodes { actor { __typename ... on User { login } ... on Team { slug } ... on App { slug } } } } bypassPullRequestAllowances(first: 100) { totalCount nodes { actor { __typename ... on User { login } ... on Team { slug } ... on App { slug } } } } bypassForcePushAllowances(first: 100) { totalCount nodes { actor { __typename ... on User { login } ... on Team { slug } ... on App { slug } } } } }
+    }
+  }
+}
