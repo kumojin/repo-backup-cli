@@ -145,7 +145,8 @@ rbk [command] [flags]
 
 The CLI uses an env file (`.env` by default) as its config:
 
-- `CLI_GITHUB_TOKEN` - A GitHub personal access token with the necessary permissions
+- `GITHUB_APP_ID` - The numeric ID of the GitHub App the CLI authenticates as
+- `GITHUB_APP_KEY_ID` - The Azure Key Vault URL of the App's private key, without a version to always use the latest one (`https://<vault>.vault.azure.net/keys/<name>`). See [GitHub App authentication](#github-app-authentication)
 - `SENTRY_DSN` - **(Optional)** Your Sentry DSN in case you want to capture logs and errors
 - `STORAGE_BACKEND` - The storage backend to use (`azure` or `object`)
 
@@ -231,11 +232,48 @@ This project includes a `justfile` with common development tasks. Use the follow
 just
 ```
 
-#### GitHub Token Requirements
+## GitHub App authentication
 
-The GitHub token must be a **classic personal access token** (not a fine-grained token) with the following permissions:
+The CLI authenticates as a **GitHub App**, never with a personal access token. The App's private key lives in Azure Key Vault as a non-exportable key: the CLI never sees it, it asks Key Vault to sign the App's JWT, then exchanges the JWT for a one-hour installation token.
 
-- `repo` - Full control of private repositories
-- `admin:org` - Full control of orgs and teams, read and write org projects
+> **Breaking change in v0.3.0:** `CLI_GITHUB_TOKEN` is no longer read. Set `GITHUB_APP_ID` and `GITHUB_APP_KEY_ID` instead.
 
-To create a classic token follow these [instructions](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-personal-access-token-classic).
+### The App
+
+- Owned by the organization, **private** (installable only on that organization), no webhook, no callback URL.
+- Installed on **All repositories**, so new repositories are backed up without any manual step.
+- Permissions, all **read-only**:
+  - Repository: `Contents`, `Metadata`, `Issues`, `Pull requests`, `Administration`
+  - Organization: `Members`
+
+The CLI finds the installation on its own from `--organization`; there is no installation ID to configure.
+
+### The private key in Key Vault
+
+- Import the PEM downloaded from GitHub as a software RSA key that can only sign, then delete every copy of the PEM:
+
+  ```bash
+  az keyvault key import --vault-name <vault> --name <name> --pem-file <app>.private-key.pem --protection software --ops sign
+  ```
+
+- The identity running the CLI needs the custom role `repo-backup-key-signer` on that key. The role grants `Microsoft.KeyVault/vaults/keys/sign/action` and nothing else: no read, decrypt or export. In Azure, only the job's managed identity holds it. Do not use the built-in `Key Vault Crypto User` role instead, it grants far more than signing.
+- The CLI authenticates to Key Vault with [`DefaultAzureCredential`](https://learn.microsoft.com/azure/developer/go/sdk/authentication/credential-chains#defaultazurecredential-overview), the same credential as the storage backend.
+
+### Running locally
+
+Nobody holds the signing role permanently. To debug locally, sign in with `az login`, then assign yourself the signing role on the key for the session only. The `trap` removes the assignment even if `rbk` fails:
+
+```bash
+key_scope="$(az keyvault show --name <vault> --query id -o tsv)/keys/<name>"
+me="$(az ad signed-in-user show --query id -o tsv)"
+trap 'az role assignment delete --assignee "$me" --role repo-backup-key-signer --scope "$key_scope"' EXIT
+az role assignment create --assignee "$me" --role repo-backup-key-signer --scope "$key_scope"
+rbk repos --organization <org>
+```
+
+### Rotating the key
+
+1. Generate a new private key for the App in GitHub.
+2. Import it under the same key name: Key Vault creates a new version, and the CLI uses it right away because `GITHUB_APP_KEY_ID` has no version.
+3. Run a backup to check it works.
+4. Delete the old key in GitHub, and every copy of the new PEM.

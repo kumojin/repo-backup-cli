@@ -5,7 +5,6 @@ import (
 	"log/slog"
 
 	appContext "github.com/kumojin/repo-backup-cli/context"
-	"github.com/kumojin/repo-backup-cli/pkg/github"
 	"github.com/kumojin/repo-backup-cli/pkg/logging"
 	"github.com/kumojin/repo-backup-cli/pkg/uc"
 
@@ -36,12 +35,11 @@ func runReposCommand(cmd *cobra.Command, args []string) error {
 		slog.String("organization", cfg.Organization),
 	)
 
-	ghClient, err := appContext.GetGithubClient(cfg)
+	githubClient, err := appContext.GetGitHubClient(ctx, cfg)
 	if err != nil {
-		logger.Error("could not get github client", slog.Any("error", err))
+		logger.Error("could not authenticate as the GitHub App", slog.Any("error", err))
 		return err
 	}
-	githubClient := github.NewClient(ghClient)
 
 	usecase := uc.NewListPrivateReposUseCase(githubClient)
 
