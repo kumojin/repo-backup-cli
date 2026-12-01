@@ -68,6 +68,7 @@ The above command will create a `.env` file in the root directory from the `.env
 
 - [Go 1.27.3+](https://golang.org/doc/install) - The project requires Go version 1.27.3 or later
 - [Just](https://github.com/casey/just) - **(Optional)** Command runner for development tasks (installable via `brew install just`)
+- [Git 2.31+](https://git-scm.com/downloads) - The backup mirrors each repository with `git clone --mirror`. The CLI passes the installation token to `git` through `GIT_CONFIG_*` environment variables, never on the command line, and ignores your global and system Git configuration
 
 ### Clone the Repository
 
