@@ -3,7 +3,6 @@ package context
 import (
 	"fmt"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/kumojin/repo-backup-cli/pkg/config"
 )
@@ -47,9 +46,9 @@ func newSharedKeyBlobClient(storageConfig config.AzureStorageConfig) (*azblob.Cl
 }
 
 func newAzureIdentityBlobClient(storageConfig config.AzureStorageConfig) (*azblob.Client, error) {
-	credential, err := azidentity.NewDefaultAzureCredential(nil)
+	credential, err := GetAzureCredential()
 	if err != nil {
-		return nil, fmt.Errorf("failed to create Azure DefaultAzureCredential: %w", err)
+		return nil, err
 	}
 
 	client, err := azblob.NewClient(storageConfig.AccountUrl, credential, nil)
