@@ -1,6 +1,7 @@
 package gitmirror
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -21,6 +22,7 @@ const (
 	authenticatedHost             = "https://github.com/"
 	defaultAllowedProtocols       = "https"
 	defaultAttemptTimeout         = 20 * time.Minute
+	refsTimeout                   = time.Minute
 	waitDelayAfterKill            = 10 * time.Second
 	stalledTransferBytesPerSecond = 1000
 	stalledTransferSeconds        = 60
@@ -124,7 +126,7 @@ func (m *Mirrorer) cloneOnce(ctx context.Context, remoteURL string, dest string)
 
 	stderr := &boundedBuffer{limit: maxReportedStderrBytes}
 	cmd := exec.CommandContext(attemptCtx, m.gitPath, "clone", "--mirror", "--quiet", "--", remoteURL, dest)
-	cmd.Env = m.isolatedEnv(token)
+	cmd.Env = m.isolatedEnv(installationTokenHeader(token))
 	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -140,16 +142,44 @@ func (m *Mirrorer) cloneOnce(ctx context.Context, remoteURL string, dest string)
 	return nil
 }
 
-func (m *Mirrorer) isolatedEnv(token string) []string {
-	basicCredentials := base64.StdEncoding.EncodeToString([]byte(installationTokenUser + ":" + token))
+func (m *Mirrorer) Refs(ctx context.Context, gitDir string) (map[string]string, error) {
+	refsCtx, cancel := context.WithTimeout(ctx, refsTimeout)
+	defer cancel()
 
-	gitConfig := [][2]string{
-		{"http." + authenticatedHost + ".extraheader", "AUTHORIZATION: basic " + basicCredentials},
-		{"credential.helper", ""},
-		{"http.followRedirects", "false"},
-		{"http.lowSpeedLimit", strconv.Itoa(stalledTransferBytesPerSecond)},
-		{"http.lowSpeedTime", strconv.Itoa(stalledTransferSeconds)},
+	var stdout bytes.Buffer
+	stderr := &boundedBuffer{limit: maxReportedStderrBytes}
+	cmd := exec.CommandContext(refsCtx, m.gitPath, "--git-dir", gitDir, "for-each-ref", "--format=%(refname) %(objectname)")
+	cmd.Env = m.isolatedEnv()
+	cmd.Stdout = &stdout
+	cmd.Stderr = stderr
+
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("failed to list the mirror's refs: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
+
+	refs := map[string]string{}
+	for line := range strings.Lines(stdout.String()) {
+		name, object, found := strings.Cut(strings.TrimSpace(line), " ")
+		if found {
+			refs[name] = object
+		}
+	}
+
+	return refs, nil
+}
+
+type gitConfigEntry struct {
+	key   string
+	value string
+}
+
+func (m *Mirrorer) isolatedEnv(extraConfig ...gitConfigEntry) []string {
+	gitConfig := append(extraConfig,
+		gitConfigEntry{"credential.helper", ""},
+		gitConfigEntry{"http.followRedirects", "false"},
+		gitConfigEntry{"http.lowSpeedLimit", strconv.Itoa(stalledTransferBytesPerSecond)},
+		gitConfigEntry{"http.lowSpeedTime", strconv.Itoa(stalledTransferSeconds)},
+	)
 
 	env := []string{
 		"PATH=" + os.Getenv("PATH"),
@@ -161,12 +191,17 @@ func (m *Mirrorer) isolatedEnv(token string) []string {
 	}
 	for i, entry := range gitConfig {
 		env = append(env,
-			fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, entry[0]),
-			fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, entry[1]),
+			fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, entry.key),
+			fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, entry.value),
 		)
 	}
 
 	return env
+}
+
+func installationTokenHeader(token string) gitConfigEntry {
+	basicCredentials := base64.StdEncoding.EncodeToString([]byte(installationTokenUser + ":" + token))
+	return gitConfigEntry{"http." + authenticatedHost + ".extraheader", "AUTHORIZATION: basic " + basicCredentials}
 }
 
 func redact(remoteURL string) string {
