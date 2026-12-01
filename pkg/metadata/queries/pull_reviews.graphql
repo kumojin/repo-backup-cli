@@ -1,0 +1,30 @@
+query($id: ID!, $after: String, $pageSize: Int!, $reactorsPageSize: Int!) {
+  node(id: $id) {
+    ... on PullRequest {
+      reviews(first: $pageSize, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ...ReviewFields }
+      }
+    }
+  }
+}
+
+fragment Reactions on ReactionGroup {
+  content
+  reactors(first: $reactorsPageSize) {
+    totalCount
+    nodes { ... on User { login } ... on Bot { login } ... on Organization { login } ... on Mannequin { login } }
+  }
+}
+
+fragment ReviewFields on PullRequestReview {
+  id
+  author { login }
+  state
+  body
+  submittedAt
+  createdAt
+  updatedAt
+  commit { oid }
+  reactionGroups { ...Reactions }
+}

@@ -34,6 +34,19 @@ type RepositoryMirrorer interface {
 
 type RepositoryMetadataExporter interface {
 	ExportIssues(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
+	ExportPulls(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
+}
+
+type metadataExport struct {
+	fileName string
+	export   func(ctx context.Context, owner string, name string, out io.Writer) ([]string, error)
+}
+
+func (uc *mirrorBackupUseCase) metadataExports() []metadataExport {
+	return []metadataExport{
+		{fileName: "issues.json", export: uc.metadataExporter.ExportIssues},
+		{fileName: "pulls.json", export: uc.metadataExporter.ExportPulls},
+	}
 }
 
 type Manifest struct {
@@ -185,12 +198,15 @@ func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir str
 		}
 	}
 
-	issuesFile := filepath.Join(repoDir, "issues.json")
-	warnings, err := exportToFile(issuesFile, func(out io.Writer) ([]string, error) {
-		return uc.metadataExporter.ExportIssues(ctx, organization, repo.GetName(), out)
-	})
-	if err != nil {
-		return ManifestRepository{}, classifyRepositoryError(ctx, err)
+	var warnings []string
+	for _, export := range uc.metadataExports() {
+		exportWarnings, err := exportToFile(filepath.Join(repoDir, export.fileName), func(out io.Writer) ([]string, error) {
+			return export.export(ctx, organization, repo.GetName(), out)
+		})
+		if err != nil {
+			return ManifestRepository{}, classifyRepositoryError(ctx, err)
+		}
+		warnings = append(warnings, exportWarnings...)
 	}
 
 	if err := writer.addDirectory(ctx, path.Join("repos", repo.GetName(), "git"), gitDir); err != nil {
@@ -201,8 +217,10 @@ func (uc *mirrorBackupUseCase) backUpRepository(ctx context.Context, workDir str
 			return ManifestRepository{}, err
 		}
 	}
-	if err := writer.addFile(ctx, path.Join("repos", repo.GetName(), "issues.json"), issuesFile); err != nil {
-		return ManifestRepository{}, err
+	for _, export := range uc.metadataExports() {
+		if err := writer.addFile(ctx, path.Join("repos", repo.GetName(), export.fileName), filepath.Join(repoDir, export.fileName)); err != nil {
+			return ManifestRepository{}, err
+		}
 	}
 
 	return ManifestRepository{

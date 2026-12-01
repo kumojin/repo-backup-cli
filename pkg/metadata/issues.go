@@ -21,7 +21,7 @@ func (e *Exporter) ExportIssues(ctx context.Context, owner string, name string, 
 		[]string{"labels", "assignees"},
 	)
 
-	err := run.writeConnection(ctx, out, run.repositoryPageFetcher(issuesQuery, owner, name, "issues"))
+	err := run.writeConnection(ctx, out, run.repositoryPageFetcher(issuesQuery, owner, name, "issues", nil))
 	if err != nil {
 		return run.warnings, fmt.Errorf("failed to export the issues of %s/%s: %w", owner, name, err)
 	}
