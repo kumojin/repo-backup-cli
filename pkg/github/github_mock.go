@@ -17,10 +17,19 @@ func NewMockClient(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockClient {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockClient{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -73,7 +82,7 @@ type MockClient_GetMigrationArchiveURL_Call struct {
 //   - ctx context.Context
 //   - organization string
 //   - organizationID int64
-func (_e *MockClient_Expecter) GetMigrationArchiveURL(ctx interface{}, organization interface{}, organizationID interface{}) *MockClient_GetMigrationArchiveURL_Call {
+func (_e *MockClient_Expecter) GetMigrationArchiveURL(ctx any, organization any, organizationID any) *MockClient_GetMigrationArchiveURL_Call {
 	return &MockClient_GetMigrationArchiveURL_Call{Call: _e.mock.On("GetMigrationArchiveURL", ctx, organization, organizationID)}
 }
 
@@ -147,7 +156,7 @@ type MockClient_GetMigrationStatus_Call struct {
 //   - ctx context.Context
 //   - organization string
 //   - migrationID int64
-func (_e *MockClient_Expecter) GetMigrationStatus(ctx interface{}, organization interface{}, migrationID interface{}) *MockClient_GetMigrationStatus_Call {
+func (_e *MockClient_Expecter) GetMigrationStatus(ctx any, organization any, migrationID any) *MockClient_GetMigrationStatus_Call {
 	return &MockClient_GetMigrationStatus_Call{Call: _e.mock.On("GetMigrationStatus", ctx, organization, migrationID)}
 }
 
@@ -184,76 +193,64 @@ func (_c *MockClient_GetMigrationStatus_Call) RunAndReturn(run func(ctx context.
 	return _c
 }
 
-// ListOrgRepos provides a mock function for the type MockClient
-func (_mock *MockClient) ListOrgRepos(ctx context.Context, organization string, visibility string) ([]*github.Repository, error) {
-	ret := _mock.Called(ctx, organization, visibility)
+// ListPrivateRepos provides a mock function for the type MockClient
+func (_mock *MockClient) ListPrivateRepos(ctx context.Context) ([]*github.Repository, error) {
+	ret := _mock.Called(ctx)
 
 	if len(ret) == 0 {
-		panic("no return value specified for ListOrgRepos")
+		panic("no return value specified for ListPrivateRepos")
 	}
 
 	var r0 []*github.Repository
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) ([]*github.Repository, error)); ok {
-		return returnFunc(ctx, organization, visibility)
+	if returnFunc, ok := ret.Get(0).(func(context.Context) ([]*github.Repository, error)); ok {
+		return returnFunc(ctx)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) []*github.Repository); ok {
-		r0 = returnFunc(ctx, organization, visibility)
+	if returnFunc, ok := ret.Get(0).(func(context.Context) []*github.Repository); ok {
+		r0 = returnFunc(ctx)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*github.Repository)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
-		r1 = returnFunc(ctx, organization, visibility)
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// MockClient_ListOrgRepos_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListOrgRepos'
-type MockClient_ListOrgRepos_Call struct {
+// MockClient_ListPrivateRepos_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListPrivateRepos'
+type MockClient_ListPrivateRepos_Call struct {
 	*mock.Call
 }
 
-// ListOrgRepos is a helper method to define mock.On call
+// ListPrivateRepos is a helper method to define mock.On call
 //   - ctx context.Context
-//   - organization string
-//   - visibility string
-func (_e *MockClient_Expecter) ListOrgRepos(ctx interface{}, organization interface{}, visibility interface{}) *MockClient_ListOrgRepos_Call {
-	return &MockClient_ListOrgRepos_Call{Call: _e.mock.On("ListOrgRepos", ctx, organization, visibility)}
+func (_e *MockClient_Expecter) ListPrivateRepos(ctx any) *MockClient_ListPrivateRepos_Call {
+	return &MockClient_ListPrivateRepos_Call{Call: _e.mock.On("ListPrivateRepos", ctx)}
 }
 
-func (_c *MockClient_ListOrgRepos_Call) Run(run func(ctx context.Context, organization string, visibility string)) *MockClient_ListOrgRepos_Call {
+func (_c *MockClient_ListPrivateRepos_Call) Run(run func(ctx context.Context)) *MockClient_ListPrivateRepos_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
 		run(
 			arg0,
-			arg1,
-			arg2,
 		)
 	})
 	return _c
 }
 
-func (_c *MockClient_ListOrgRepos_Call) Return(repositorys []*github.Repository, err error) *MockClient_ListOrgRepos_Call {
+func (_c *MockClient_ListPrivateRepos_Call) Return(repositorys []*github.Repository, err error) *MockClient_ListPrivateRepos_Call {
 	_c.Call.Return(repositorys, err)
 	return _c
 }
 
-func (_c *MockClient_ListOrgRepos_Call) RunAndReturn(run func(ctx context.Context, organization string, visibility string) ([]*github.Repository, error)) *MockClient_ListOrgRepos_Call {
+func (_c *MockClient_ListPrivateRepos_Call) RunAndReturn(run func(ctx context.Context) ([]*github.Repository, error)) *MockClient_ListPrivateRepos_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -295,7 +292,7 @@ type MockClient_StartMigration_Call struct {
 //   - ctx context.Context
 //   - organization string
 //   - repoNames []string
-func (_e *MockClient_Expecter) StartMigration(ctx interface{}, organization interface{}, repoNames interface{}) *MockClient_StartMigration_Call {
+func (_e *MockClient_Expecter) StartMigration(ctx any, organization any, repoNames any) *MockClient_StartMigration_Call {
 	return &MockClient_StartMigration_Call{Call: _e.mock.On("StartMigration", ctx, organization, repoNames)}
 }
 

@@ -6,7 +6,7 @@ A command-line tool for backing up private GitHub repositories from an organizat
 
 Repo Backup CLI (rbk) provides functionality to:
 
-- List all private, non-archived repositories in a GitHub organization
+- List all private repositories (archived ones included) that the GitHub App can access in an organization
 - Create local backups of repositories as archive files
 - Create remote backups to object storage (Azure Blob Storage or S3-compatible storage)
 
@@ -171,7 +171,7 @@ The CLI uses an env file (`.env` by default) as its config:
 
 #### List Repositories
 
-List all private, non-archived repositories in the specified organization. Used primarily for debugging.
+List all private repositories, archived ones included, that the GitHub App can access in the specified organization. Used primarily for debugging.
 
 ```bash
 rbk repos

@@ -15,7 +15,7 @@ type Client interface {
 	StartMigration(ctx context.Context, organization string, repoNames []string) (*gh.Migration, error)
 
 	// Repositories
-	ListOrgRepos(ctx context.Context, organization string, visibility string) ([]*gh.Repository, error)
+	ListPrivateRepos(ctx context.Context) ([]*gh.Repository, error)
 }
 
 type defaultClient struct {
@@ -54,30 +54,26 @@ func (c *defaultClient) StartMigration(ctx context.Context, organization string,
 	return migration, nil
 }
 
-func (c *defaultClient) ListOrgRepos(ctx context.Context, organization string, visibility string) ([]*gh.Repository, error) {
-	opts := &gh.RepositoryListByOrgOptions{
-		Type: visibility,
-		ListOptions: gh.ListOptions{
-			PerPage: maxPerPage,
-			Page:    1,
-		},
-	}
+func (c *defaultClient) ListPrivateRepos(ctx context.Context) ([]*gh.Repository, error) {
+	opts := &gh.ListOptions{PerPage: maxPerPage, Page: 1}
 
-	var allRepos []*gh.Repository
+	var privateRepos []*gh.Repository
 	for {
-		repos, resp, err := c.githubClient.Repositories.ListByOrg(ctx, organization, opts)
+		page, resp, err := c.githubClient.Apps.ListRepos(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
 
-		allRepos = append(allRepos, repos...)
+		for _, repo := range page.Repositories {
+			if repo.GetPrivate() {
+				privateRepos = append(privateRepos, repo)
+			}
+		}
 
 		if resp.NextPage == 0 {
-			break
+			return privateRepos, nil
 		}
 
 		opts.Page = resp.NextPage
 	}
-
-	return allRepos, nil
 }
