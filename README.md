@@ -148,7 +148,7 @@ The CLI uses an env file (`.env` by default) as its config:
 
 - `GITHUB_APP_ID` - The numeric ID of the GitHub App the CLI authenticates as
 - `GITHUB_APP_KEY_ID` - The Azure Key Vault URL of the App's private key, without a version to always use the latest one (`https://<vault>.vault.azure.net/keys/<name>`). See [GitHub App authentication](#github-app-authentication)
-- `SENTRY_DSN` - **(Optional)** Your Sentry DSN in case you want to capture logs and errors
+- `SENTRY_DSN` - **(Optional)** Your Sentry DSN in case you want to capture logs and errors. With a DSN, `rbk backup remote` also reports each run to the Sentry Crons monitor `repo-backup-job` (weekly, Sunday 00:00 UTC, 30 min margin, 2 h max runtime): an `in_progress` check-in when it starts, then `ok` or `error`. Sentry raises an issue when a run fails or does not happen at all. `backup local` and `repos` never report to the monitor.
 - `STORAGE_BACKEND` - The storage backend to use (`azure` or `object`)
 
 **For Azure Blob Storage (`STORAGE_BACKEND=azure`):**
