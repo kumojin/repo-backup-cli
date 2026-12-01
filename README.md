@@ -10,7 +10,7 @@ Repo Backup CLI (rbk) provides functionality to:
 - Create local backups of repositories as archive files
 - Create remote backups to object storage (Azure Blob Storage or S3-compatible storage)
 
-The backup feature of this CLI leverages GitHub's Migration API to create a migration archive of all private non-archived repositories from a specified organization and then downloads or uploads this archive to your desired storage location.
+The backup mirrors every private repository of the organization with `git clone --mirror`, one at a time, and streams them into a single `.tar.gz` archive written to a local file or uploaded to your storage backend. See [Archive contents](#archive-contents).
 
 ## Storage Backends
 
@@ -194,7 +194,7 @@ Save the backup archive to local storage:
 rbk backup local
 ```
 
-This will save the archive as `archive.tar.gz` in the current directory.
+This will save the archive as `archive.tar.gz` in the current directory, readable only by your user. The archive is written to a temporary file next to it and moved into place at the end: if the backup aborts, the temporary file is deleted and any previous `archive.tar.gz` is left untouched.
 
 ##### Remote Backup
 
@@ -204,7 +204,24 @@ Upload the backup archive to your configured object storage backend:
 rbk backup remote
 ```
 
-This will create a blob/object with the name format `YYYY-MM-DD-org-migration.tar.gz` and upload it to your configured storage container/bucket (Azure Blob Storage or S3-compatible storage).
+This will create a blob/object with the name format `YYYY-MM-DDTHHMMSSZ-org-backup.tar.gz` (the UTC time the run started) and upload it to your configured storage container/bucket (Azure Blob Storage or S3-compatible storage). The archive is streamed: nothing is written to local disk except the repository being mirrored. Each run gets its own blob, and on Azure the upload fails rather than replace an existing blob. S3-compatible storage has no such check: two runs started in the same second would write the same object, and the second replaces the first.
+
+This only stops the tool from overwriting its own backups. Anyone holding the storage credentials can still overwrite or delete them. To protect backups against that, enable an immutability (WORM) policy, soft delete or versioning on the Azure container, or Object Lock or versioning on the S3 bucket.
+
+If the backup aborts (no installation token, listing or upload failure, `SIGTERM`), the upload is cancelled and no blob is created.
+
+#### Archive contents
+
+```
+manifest.json           run date, organization, each repository's metadata and refs, failed repositories
+repos/<repo>/git/       bare mirror of the repository (all branches, tags and refs)
+```
+
+`manifest.json` is the last entry of the archive. To restore a repository, extract it and clone from the mirror: `git clone repos/<repo>/git <repo>`.
+
+#### Failures
+
+Each repository gets 3 attempts. A repository that still fails is left out of the archive and listed in `manifest.json` with the reason; the other repositories are still backed up, the archive is still written, and the command exits with an error so the failure is noticed.
 
 ## Example
 

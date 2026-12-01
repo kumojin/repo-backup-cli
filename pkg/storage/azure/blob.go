@@ -6,7 +6,10 @@ import (
 	"io"
 	"net/url"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/kumojin/repo-backup-cli/pkg/config"
 	"github.com/kumojin/repo-backup-cli/pkg/storage"
 )
@@ -21,7 +24,11 @@ func NewBlobRepository(cfg *config.Config, client *azblob.Client) storage.BlobRe
 }
 
 func (r defaultBlobRepository) Upload(ctx context.Context, blobName string, in io.Reader) (string, error) {
-	_, err := r.client.UploadStream(ctx, r.cfg.AzureStorageConfig.ContainerName, blobName, in, nil)
+	_, err := r.client.UploadStream(ctx, r.cfg.AzureStorageConfig.ContainerName, blobName, in, &azblob.UploadStreamOptions{
+		AccessConditions: &blob.AccessConditions{
+			ModifiedAccessConditions: &blob.ModifiedAccessConditions{IfNoneMatch: to.Ptr(azcore.ETagAny)},
+		},
+	})
 	if err != nil {
 		return "", err
 	}
