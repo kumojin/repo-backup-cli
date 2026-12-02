@@ -23,7 +23,7 @@ func ReposCommand() *cobra.Command {
 
 func runReposCommand(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
-	logger := logging.NewLogger(ctx)
+	logger := logging.NewLogger()
 
 	cfg, err := getConfig()
 	if err != nil {

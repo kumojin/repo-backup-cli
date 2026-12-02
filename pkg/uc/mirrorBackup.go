@@ -129,7 +129,7 @@ func (uc *mirrorBackupUseCase) Do(ctx context.Context, organization string, arch
 	if err != nil {
 		return err
 	}
-	logger := logging.NewLogger(ctx).With(slog.String("organization", organization))
+	logger := logging.NewLogger().With(slog.String("organization", organization))
 
 	teamsWarnings, err := uc.backUpTeams(ctx, workDir, organization, writer)
 	if err != nil {
