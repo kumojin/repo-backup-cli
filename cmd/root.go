@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"github.com/getsentry/sentry-go"
 	"github.com/kumojin/repo-backup-cli/pkg/config"
 	"github.com/spf13/cobra"
 )
@@ -36,20 +35,8 @@ func RootCommand() (*cobra.Command, error) {
 }
 
 func preRun(_ *cobra.Command, _ []string) error {
-	cfg, err := getConfig()
-	if err != nil {
-		return err
-	}
-
-	if !cfg.IsSentryEnabled() {
-		return nil
-	}
-
-	return sentry.Init(sentry.ClientOptions{
-		Dsn:              cfg.GetSentryConfig().Dsn,
-		DataCollection:   &sentry.DataCollection{},
-		AttachStacktrace: true,
-	})
+	_, err := getConfig()
+	return err
 }
 
 func getConfig() (*config.Config, error) {

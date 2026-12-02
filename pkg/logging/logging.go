@@ -1,19 +1,15 @@
 package logging
 
 import (
-	"context"
+	"io"
 	"log/slog"
 	"os"
-
-	sentrySlog "github.com/getsentry/sentry-go/slog"
-	slogmulti "github.com/samber/slog-multi"
 )
 
-func NewLogger(ctx context.Context) *slog.Logger {
-	handler := slogmulti.Fanout(slog.NewJSONHandler(os.Stdout, nil), sentrySlog.Option{
-		LogLevel:  []slog.Level{slog.LevelWarn, slog.LevelInfo},
-		AddSource: true,
-	}.NewSentryHandler(ctx))
+func NewLogger() *slog.Logger {
+	return newLogger(os.Stdout)
+}
 
-	return slog.New(handler)
+func newLogger(output io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(output, nil))
 }

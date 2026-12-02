@@ -56,7 +56,7 @@ func RemoteBackupCommand() *cobra.Command {
 func runLocalBackupCommand(_ *cobra.Command, _ []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	logger := logging.NewLogger(ctx).With(
+	logger := logging.NewLogger().With(
 		slog.String("backupType", "local"),
 	)
 
@@ -94,7 +94,7 @@ func runLocalBackupCommand(_ *cobra.Command, _ []string) error {
 func runRemoteBackupCommand(_ *cobra.Command, _ []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	logger := logging.NewLogger(ctx).With(
+	logger := logging.NewLogger().With(
 		slog.String("backupType", "remote"),
 	)
 
@@ -106,9 +106,7 @@ func runRemoteBackupCommand(_ *cobra.Command, _ []string) error {
 
 	logger = logger.With(slog.String("organization", cfg.Organization))
 
-	return appContext.GetMonitor(cfg).Run(func() error {
-		return backUpToRemoteStorage(ctx, cfg, logger)
-	})
+	return backUpToRemoteStorage(ctx, cfg, logger)
 }
 
 func backUpToRemoteStorage(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {

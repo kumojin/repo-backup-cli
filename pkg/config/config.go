@@ -19,23 +19,11 @@ const (
 	storageBackendKey            = "STORAGE_BACKEND"
 	githubAppIDKey               = "GITHUB_APP_ID"
 	githubAppKeyIDKey            = "GITHUB_APP_KEY_ID"
-	sentryDsnKey                 = "SENTRY_DSN"
 )
-
-type SentryConfig struct {
-	Dsn string
-}
-
-func NewSentryConfig() SentryConfig {
-	return SentryConfig{
-		Dsn: viper.GetString(sentryDsnKey),
-	}
-}
 
 type Config struct {
 	AzureStorageConfig  AzureStorageConfig
 	ObjectStorageConfig ObjectStorageConfig
-	SentryConfig        SentryConfig
 	GitHubAppConfig     GitHubAppConfig
 	Organization        string
 	StorageBackend      string
@@ -74,7 +62,6 @@ func New(filepath string) (*Config, error) {
 		AzureStorageConfig:  azureStorageConfig,
 		ObjectStorageConfig: objectStorageConfig,
 		GitHubAppConfig:     gitHubAppConfig,
-		SentryConfig:        NewSentryConfig(),
 		StorageBackend:      storageBackend,
 	}, nil
 }
@@ -83,12 +70,4 @@ func (c *Config) WithOrganization(organization string) *Config {
 	c.Organization = organization
 
 	return c
-}
-
-func (c *Config) GetSentryConfig() SentryConfig {
-	return c.SentryConfig
-}
-
-func (c *Config) IsSentryEnabled() bool {
-	return c.SentryConfig.Dsn != ""
 }
