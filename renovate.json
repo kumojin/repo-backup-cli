@@ -29,6 +29,12 @@
       ],
       "groupName": "golangci-lint",
       "description": "Keep the golangci-lint-action SHA pin and the golangci-lint version input (with.version) bumped together in their own PR, since a lint tool bump can change what's enforced in CI"
+    },
+    {
+      "matchPackageNames": ["github.com/golang-jwt/jwt/v4"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false,
+      "description": "ghinstallation/v2's Signer interface takes jwt/v4 Claims, so moving to jwt/v5 breaks compilation; drop this rule once ghinstallation migrates to jwt/v5"
     }
   ]
 }
