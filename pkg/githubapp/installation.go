@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/bradleyfalzon/ghinstallation/v2"
-	gh "github.com/google/go-github/v93/github"
+	gh "github.com/google/go-github/v94/github"
 )
 
 const (
