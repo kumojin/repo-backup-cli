@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	gh "github.com/google/go-github/v93/github"
+	gh "github.com/google/go-github/v94/github"
 	"github.com/kumojin/repo-backup-cli/pkg/ghgraphql"
 	"github.com/kumojin/repo-backup-cli/pkg/githubapp"
 	"github.com/kumojin/repo-backup-cli/pkg/gitmirror"
